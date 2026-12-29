@@ -1,0 +1,649 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="description" content="Create a magical personalised A-Z photo storybook using your child's photo.">
+  <title>My A-Z Storybook | Personalised Children's Storybook</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+
+  <style>
+    :root {
+      --purple: #7652df;
+      --purple-dark: #5436b3;
+      --ink: #302b42;
+      --muted: #777387;
+      --pink: #fff0f5;
+      --lavender: #f3efff;
+      --border: #eee9f4;
+      --green: #15965c;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: #fbfaff;
+      color: var(--ink);
+      font-family: 'Nunito', Arial, sans-serif;
+      line-height: 1.55;
+    }
+
+    button, input { font: inherit; }
+
+    .topbar {
+      background: white;
+      border-bottom: 1px solid var(--border);
+      padding: 14px 20px;
+    }
+
+    .topbar-inner {
+      max-width: 1050px;
+      margin: auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand {
+      font-size: 21px;
+      font-weight: 900;
+      color: var(--purple-dark);
+    }
+
+    .brand span { color: #f08bad; }
+
+    .top-tag {
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--purple);
+      background: var(--lavender);
+      padding: 7px 12px;
+      border-radius: 30px;
+    }
+
+    main {
+      width: min(1000px, 92%);
+      margin: 30px auto 55px;
+    }
+
+    .hero {
+      text-align: center;
+      padding: 36px 18px;
+      background: linear-gradient(135deg, #f5efff, #fff0f5);
+      border-radius: 25px;
+      margin-bottom: 25px;
+    }
+
+    .hero h1 {
+      font-size: clamp(27px, 5vw, 42px);
+      line-height: 1.2;
+      margin: 0 0 12px;
+      font-weight: 900;
+      color: #40315f;
+    }
+
+    .hero p {
+      color: #70677f;
+      max-width: 580px;
+      margin: auto;
+      font-size: 16px;
+    }
+
+    .sparkle {
+      font-size: 28px;
+      margin-bottom: 8px;
+    }
+
+    .panel {
+      background: white;
+      padding: 26px;
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      box-shadow: 0 8px 30px rgba(55, 37, 91, .045);
+      margin-bottom: 24px;
+    }
+
+    h2 {
+      margin: 0 0 12px;
+      font-size: 25px;
+      font-weight: 900;
+      color: #40315f;
+    }
+
+    .subtext {
+      color: var(--muted);
+      margin: 0 0 20px;
+    }
+
+    label {
+      display: block;
+      font-weight: 800;
+      margin: 17px 0 8px;
+    }
+
+    input[type="text"],
+    input[type="password"] {
+      width: 100%;
+      padding: 14px 15px;
+      border: 1.5px solid #ded8e9;
+      border-radius: 11px;
+      outline: none;
+      color: var(--ink);
+      background: white;
+    }
+
+    input:focus {
+      border-color: var(--purple);
+      box-shadow: 0 0 0 3px rgba(118,82,223,.1);
+    }
+
+    input[type="file"] {
+      max-width: 100%;
+      margin: 8px auto;
+    }
+
+    button, .button-link {
+      border: 0;
+      border-radius: 11px;
+      padding: 13px 20px;
+      background: var(--purple);
+      color: white;
+      font-weight: 900;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-block;
+      text-align: center;
+      transition: .2s ease;
+    }
+
+    button:hover {
+      background: var(--purple-dark);
+      transform: translateY(-1px);
+    }
+
+    button:disabled {
+      opacity: .55;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    .primary-button {
+      width: 100%;
+      margin-top: 20px;
+      font-size: 17px;
+      padding: 15px;
+    }
+
+    .secondary-button { background: #777080; }
+    .whatsapp-button { background: var(--green); }
+
+    .whatsapp-button:hover { background: #087b49; }
+
+    .upload-area {
+      border: 2px dashed #d9c9f5;
+      background: #fcfaff;
+      border-radius: 15px;
+      padding: 23px 16px;
+      text-align: center;
+    }
+
+    .upload-icon { font-size: 38px; }
+
+    .upload-area p {
+      color: var(--muted);
+      margin: 5px 0 12px;
+    }
+
+    #photoPreview {
+      display: block;
+      max-width: 190px;
+      max-height: 220px;
+      object-fit: contain;
+      margin: 14px auto;
+      border-radius: 12px;
+    }
+
+    .notice {
+      margin-top: 15px;
+      padding: 13px;
+      border-radius: 11px;
+      background: #fff8e9;
+      color: #746044;
+      font-size: 14px;
+    }
+
+    .progress-track {
+      height: 11px;
+      background: #eeeaf5;
+      border-radius: 30px;
+      overflow: hidden;
+      margin: 15px 0 9px;
+    }
+
+    #progressFill {
+      height: 100%;
+      width: 0;
+      background: linear-gradient(90deg, #a17af5, #7652df);
+      border-radius: 30px;
+      transition: width .4s ease;
+    }
+
+    .progress-info {
+      display: flex;
+      justify-content: space-between;
+      color: var(--muted);
+      font-weight: 800;
+    }
+
+    .preview-heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .preview-pill {
+      background: #f0eaff;
+      color: var(--purple-dark);
+      border-radius: 30px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 900;
+    }
+
+    .pages-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+      margin-top: 20px;
+    }
+
+    .page-card {
+      overflow: hidden;
+      background: white;
+      border: 1px solid #eee7f3;
+      border-radius: 23px;
+      box-shadow: 0 7px 22px rgba(55, 37, 91, .055);
+      text-align: left;
+    }
+
+    .page-card h3 {
+      margin: 0;
+      padding: 13px 16px 2px;
+      font-size: 19px;
+      color: #342c4a;
+    }
+
+    .page-card p {
+      padding: 0 16px;
+      margin: 5px 0 12px;
+      color: #817c91;
+      font-size: 14px;
+    }
+
+    .page-image-wrap {
+      position: relative;
+      background: #f4f0fa;
+    }
+
+    .page-card img {
+      display: block;
+      width: 100%;
+      aspect-ratio: 3 / 4;
+      object-fit: cover;
+    }
+
+    .letter-badge {
+      position: absolute;
+      top: 13px;
+      left: 13px;
+      width: 48px;
+      height: 48px;
+      border-radius: 15px;
+      background: white;
+      color: var(--purple);
+      display: grid;
+      place-items: center;
+      font-size: 27px;
+      font-weight: 900;
+      box-shadow: 0 3px 12px rgba(0,0,0,.1);
+    }
+
+    .page-download {
+      display: inline-block;
+      margin: 0 16px 17px;
+      color: var(--purple);
+      font-weight: 900;
+      text-decoration: none;
+    }
+
+    .page-download:hover { text-decoration: underline; }
+
+    .pending-card {
+      padding: 35px 15px;
+      text-align: center;
+      color: var(--muted);
+      background: #faf8ff;
+    }
+
+    .pending-card strong {
+      display: block;
+      color: var(--purple);
+      font-size: 28px;
+      margin-bottom: 7px;
+    }
+
+    .order-panel {
+      text-align: center;
+      background: linear-gradient(135deg, #f4efff, #fff1f6);
+    }
+
+    .order-panel p {
+      color: #6e667d;
+      max-width: 560px;
+      margin: 8px auto 17px;
+    }
+
+    .error-text { color: #b42318; }
+
+    #ownerSection {
+      margin-top: 40px;
+      background: white;
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+    }
+
+    #ownerSection h2 { font-size: 19px; }
+
+    #ownerPages {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 15px;
+    }
+
+    .owner-page-card {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px;
+      overflow-wrap: anywhere;
+    }
+
+    .owner-page-card img {
+      width: 100%;
+      border-radius: 8px;
+    }
+
+    .owner-page-card button {
+      padding: 8px 10px;
+      font-size: 13px;
+    }
+
+    footer {
+      text-align: center;
+      color: #898397;
+      padding: 20px;
+      font-size: 13px;
+    }
+
+    [hidden] { display: none !important; }
+
+    @media (max-width: 560px) {
+      main { width: 92%; margin-top: 18px; }
+      .hero { padding: 28px 15px; }
+      .panel { padding: 19px; }
+      .pages-grid { gap: 12px; }
+      .page-card { border-radius: 17px; }
+      .page-card h3 { font-size: 16px; padding: 10px 10px 2px; }
+      .page-card p { font-size: 12px; padding: 0 10px; }
+      .page-download { font-size: 13px; margin: 0 10px 13px; }
+      .letter-badge {
+        width: 38px;
+        height: 38px;
+        font-size: 22px;
+        border-radius: 12px;
+        top: 9px;
+        left: 9px;
+      }
+      #ownerPages { grid-template-columns: 1fr 1fr; }
+    }
+
+    @media (max-width: 360px) {
+      .pages-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+
+  <script src="/app.js" defer></script>
+</head>
+
+<body>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">My <span>A-Z</span> Storybook ✨</div>
+      <div class="top-tag">MADE JUST FOR YOU</div>
+    </div>
+  </header>
+
+  <main>
+
+    <section class="hero">
+      <div class="sparkle">🌈 📖 ⭐</div>
+      <h1>A Magical Storybook<br>Made With Your Child's Photo</h1>
+      <p>Turn special memories into a beautiful A-Z adventure. Every letter brings a new story!</p>
+    </section>
+
+    <!-- CUSTOMER FORM -->
+
+    <section class="panel" id="customerSection">
+      <h2>Create Your Storybook</h2>
+      <p class="subtext">
+        Start with your child's photo and name. Preview your first three magical pages.
+      </p>
+
+      <form id="storybookForm">
+
+        <label for="characterName">Child's Name</label>
+        <input
+          type="text"
+          id="characterName"
+          name="characterName"
+          maxlength="40"
+          placeholder="Enter your child's name"
+          required
+        >
+
+        <label for="photo">Upload Your Child's Photo</label>
+
+        <div class="upload-area" id="uploadArea">
+
+          <div id="uploadPlaceholder">
+            <div class="upload-icon">📸</div>
+            <strong>Choose a beautiful photo</strong>
+            <p>Clear face photos work best. JPG, PNG or WebP.</p>
+
+            <input
+              type="file"
+              id="photo"
+              name="photo"
+              accept="image/jpeg,image/png,image/webp"
+              required
+            >
+
+            <br>
+            <button type="button" id="choosePhotoBtn">
+              Choose Photo
+            </button>
+          </div>
+
+          <div id="photoPreviewContainer" hidden>
+            <img id="photoPreview" alt="Selected child photo">
+            <p id="photoFileName"></p>
+            <button type="button" id="changePhotoBtn" class="secondary-button">
+              Change Photo
+            </button>
+          </div>
+
+        </div>
+
+        <div class="notice">
+          🔒 Please upload a photo you have permission to use.
+          Maximum file size: 12 MB.
+        </div>
+
+        <button type="submit" id="generateBtn" class="primary-button">
+          ✨ Create My First 3 Pages
+        </button>
+
+      </form>
+    </section>
+
+    <!-- GENERATION PROGRESS -->
+
+    <section class="panel" id="progressSection" hidden>
+      <h2>Creating Your Storybook ✨</h2>
+      <p id="progressMessage">Preparing your first illustration...</p>
+
+      <div class="progress-track">
+        <div id="progressFill"></div>
+      </div>
+
+      <div class="progress-info">
+        <span id="progressCount">0 / 3</span>
+        <span id="progressPercent">0%</span>
+      </div>
+    </section>
+
+    <!-- PREVIEW IMAGES -->
+
+    <section class="panel" id="resultsSection" hidden>
+      <div class="preview-heading">
+        <h2>Preview Your First 3 Pages</h2>
+        <span class="preview-pill">A · B · C</span>
+      </div>
+
+      <p class="subtext" id="resultsMessage">
+        See your child's face come alive in these magical illustrations.
+      </p>
+
+      <div id="pagesGrid" class="pages-grid"></div>
+    </section>
+
+    <!-- WHATSAPP ORDER -->
+
+    <section class="panel order-panel" id="orderPanel" hidden>
+      <h2>Love Your Previews? 💜</h2>
+
+      <p>
+        Contact us on WhatsApp to order your complete personalised
+        26-page A-Z storybook. We will confirm your order and payment.
+      </p>
+
+      <button type="button" id="orderWhatsAppBtn" class="whatsapp-button">
+        Order Complete Storybook on WhatsApp
+      </button>
+    </section>
+
+    <!-- ERROR MESSAGE -->
+
+    <section class="panel" id="errorMessage" hidden>
+      <h2 class="error-text">Oops! Something went wrong.</h2>
+      <p id="errorText" class="error-text"></p>
+    </section>
+
+    <!-- CREATE ANOTHER -->
+
+    <section id="restartArea" hidden>
+      <button type="button" id="createAnotherBtn" class="secondary-button">
+        Create Another Storybook
+      </button>
+    </section>
+
+    <!-- PRIVATE OWNER DASHBOARD -->
+
+    <section id="ownerSection">
+      <h2>Owner Dashboard 🔐</h2>
+      <p class="subtext">
+        Private access for managing confirmed customer orders.
+      </p>
+
+      <form id="ownerLoginForm">
+
+        <label for="ownerPassword">Owner Access Token</label>
+
+        <input
+          type="password"
+          id="ownerPassword"
+          placeholder="Enter your private owner token"
+          autocomplete="current-password"
+          required
+        >
+
+        <button type="submit">Owner Login</button>
+
+      </form>
+
+      <p id="ownerLoginMessage" role="status"></p>
+
+      <div id="ownerPanel" hidden>
+
+        <hr>
+
+        <h2>Manage Customer Order</h2>
+
+        <label for="ownerJobId">Customer Order ID</label>
+
+        <input
+          type="text"
+          id="ownerJobId"
+          placeholder="Paste the customer's order ID"
+        >
+
+        <button type="button" id="ownerLoadBtn">
+          Load Order
+        </button>
+
+        <p id="ownerStatus" role="status"></p>
+
+        <button type="button" id="ownerGenerateBtn" disabled>
+          Generate Remaining Pages D-Z
+        </button>
+
+        <div id="ownerPages"></div>
+
+        <div id="ownerDownloads" hidden>
+          <h2>Download Complete Storybook</h2>
+
+          <button type="button" id="ownerZipBtn">
+            Download ZIP
+          </button>
+
+          <button type="button" id="ownerPdfBtn">
+            Download PDF
+          </button>
+        </div>
+
+        <button type="button" id="ownerLogoutBtn" class="secondary-button">
+          Logout
+        </button>
+
+      </div>
+    </section>
+
+  </main>
+
+  <footer>
+    <p>Made with love 💜 | Personalised A-Z Photo Storybook</p>
+  </footer>
+
+</body>
+</html>
