@@ -1,0 +1,429 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#fff8f2">
+  <meta name="description" content="Create a personalised A-Z photo storybook using your child's photo.">
+  <title>A-Z Photo Storybook Generator</title>
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: #fff8f2;
+      color: #342820;
+      line-height: 1.6;
+    }
+
+    header {
+      text-align: center;
+      padding: 35px 16px 25px;
+      background: #f5e3d5;
+    }
+
+    header h1 {
+      margin: 0;
+      color: #70452f;
+      font-size: 30px;
+    }
+
+    header p {
+      margin: 8px 0 0;
+    }
+
+    main {
+      width: min(920px, 92%);
+      margin: 28px auto;
+    }
+
+    section {
+      background: white;
+      padding: 24px;
+      margin-bottom: 22px;
+      border-radius: 14px;
+      box-shadow: 0 3px 15px rgba(80, 50, 30, 0.07);
+    }
+
+    h2 {
+      margin-top: 0;
+      color: #70452f;
+    }
+
+    label {
+      display: block;
+      margin: 14px 0 6px;
+      font-weight: bold;
+    }
+
+    input[type="text"],
+    input[type="password"] {
+      width: 100%;
+      padding: 13px;
+      border: 1px solid #d8c7bb;
+      border-radius: 8px;
+      font-size: 16px;
+    }
+
+    input[type="file"] {
+      max-width: 100%;
+      margin: 10px 0;
+    }
+
+    button,
+    .whatsapp-button {
+      display: inline-block;
+      border: none;
+      border-radius: 8px;
+      background: #8b5638;
+      color: white;
+      padding: 12px 20px;
+      font-size: 15px;
+      font-weight: bold;
+      cursor: pointer;
+      text-decoration: none;
+      margin: 8px 5px 8px 0;
+    }
+
+    button:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .secondary-button {
+      background: #6b625b;
+    }
+
+    .whatsapp-button {
+      background: #168b55;
+    }
+
+    .upload-area {
+      border: 2px dashed #d8bba7;
+      padding: 20px;
+      border-radius: 10px;
+      text-align: center;
+    }
+
+    #photoPreview {
+      display: block;
+      max-width: 220px;
+      max-height: 250px;
+      object-fit: contain;
+      margin: 15px auto;
+      border-radius: 10px;
+    }
+
+    .progress-track {
+      height: 12px;
+      background: #eee4dc;
+      border-radius: 20px;
+      overflow: hidden;
+      margin: 12px 0;
+    }
+
+    #progressFill {
+      height: 100%;
+      width: 0;
+      background: #a66a42;
+      transition: width 0.3s;
+    }
+
+    .progress-info {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .pages-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 16px;
+    }
+
+    .page-card,
+    .owner-page-card {
+      border: 1px solid #eaded5;
+      padding: 12px;
+      border-radius: 10px;
+      text-align: center;
+      background: #fffdfb;
+      overflow-wrap: anywhere;
+    }
+
+    .page-card img,
+    .owner-page-card img {
+      width: 100%;
+      height: auto;
+      border-radius: 7px;
+      display: block;
+    }
+
+    .owner-page-card button {
+      font-size: 13px;
+      padding: 8px 12px;
+    }
+
+    #ownerPages {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 12px;
+      margin-top: 18px;
+    }
+
+    .notice {
+      background: #fff4e8;
+      padding: 12px;
+      border-radius: 8px;
+      font-size: 14px;
+    }
+
+    .error {
+      color: #b42318;
+    }
+
+    footer {
+      text-align: center;
+      padding: 25px;
+      color: #75675e;
+      font-size: 13px;
+    }
+
+    [hidden] {
+      display: none !important;
+    }
+
+    @media (max-width: 600px) {
+      header h1 {
+        font-size: 24px;
+      }
+
+      section {
+        padding: 17px;
+      }
+
+      button,
+      .whatsapp-button {
+        width: 100%;
+        margin: 7px 0;
+        text-align: center;
+      }
+    }
+  </style>
+
+  <script src="/app.js" defer></script>
+</head>
+
+<body>
+
+  <header>
+    <h1>A-Z Photo Storybook</h1>
+    <p>Turn your child's photo into a personalised alphabet adventure!</p>
+  </header>
+
+  <main>
+
+    <!-- CUSTOMER SECTION -->
+
+    <section id="customerSection">
+      <h2>Create Your Personalised Storybook</h2>
+
+      <p>
+        Upload a clear photo and enter the character's name.
+        We will first generate three preview pages: A, B and C.
+      </p>
+
+      <form id="storybookForm">
+
+        <label for="characterName">Character Name</label>
+        <input
+          type="text"
+          id="characterName"
+          name="characterName"
+          placeholder="Enter character name"
+          maxlength="40"
+          required
+        >
+
+        <label for="photo">Upload Photo</label>
+
+        <div class="upload-area" id="uploadArea">
+
+          <div id="uploadPlaceholder">
+            <p>Select a clear JPG, PNG or WebP photo.</p>
+            <input
+              type="file"
+              id="photo"
+              name="photo"
+              accept="image/jpeg,image/png,image/webp"
+              required
+            >
+            <br>
+            <button type="button" id="choosePhotoBtn">
+              Choose Photo
+            </button>
+          </div>
+
+          <div id="photoPreviewContainer" hidden>
+            <img id="photoPreview" alt="Selected photo preview">
+            <p id="photoFileName"></p>
+            <button type="button" id="changePhotoBtn" class="secondary-button">
+              Change Photo
+            </button>
+          </div>
+
+        </div>
+
+        <p class="notice">
+          Please upload a photo you have permission to use.
+          Maximum file size: 12 MB.
+        </p>
+
+        <button type="submit" id="generateBtn">
+          Generate A, B and C Previews
+        </button>
+
+      </form>
+    </section>
+
+    <!-- PROGRESS SECTION -->
+
+    <section id="progressSection" hidden>
+      <h2>Creating Your Storybook</h2>
+
+      <p id="progressMessage">Preparing your storybook...</p>
+
+      <div class="progress-track">
+        <div id="progressFill"></div>
+      </div>
+
+      <div class="progress-info">
+        <span id="progressCount">0 / 3</span>
+        <span id="progressPercent">0%</span>
+      </div>
+    </section>
+
+    <!-- ERROR SECTION -->
+
+    <section id="errorMessage" hidden>
+      <h2 class="error">Something went wrong</h2>
+      <p id="errorText" class="error"></p>
+    </section>
+
+    <!-- CUSTOMER PREVIEWS -->
+
+    <section id="resultsSection" hidden>
+      <h2>Your Storybook Previews</h2>
+
+      <p id="resultsMessage">
+        Your first three pages are ready!
+      </p>
+
+      <div id="pagesGrid" class="pages-grid"></div>
+
+      <p class="notice">
+        These are preview pages. Contact us on WhatsApp to place
+        your order for the complete A-Z storybook.
+      </p>
+
+      <button type="button" id="orderWhatsAppBtn" class="whatsapp-button">
+        Order Complete A-Z Storybook on WhatsApp
+      </button>
+    </section>
+
+    <!-- CREATE ANOTHER -->
+
+    <section id="restartArea" hidden>
+      <button type="button" id="createAnotherBtn" class="secondary-button">
+        Create Another Storybook
+      </button>
+    </section>
+
+    <!-- OWNER DASHBOARD -->
+
+    <section id="ownerSection">
+      <h2>Owner Dashboard</h2>
+
+      <p class="notice">
+        This section is for authorised owners only.
+      </p>
+
+      <form id="ownerLoginForm">
+        <label for="ownerPassword">Owner Access Token</label>
+
+        <input
+          type="password"
+          id="ownerPassword"
+          placeholder="Enter owner access token"
+          autocomplete="current-password"
+          required
+        >
+
+        <button type="submit">
+          Owner Login
+        </button>
+      </form>
+
+      <p id="ownerLoginMessage" role="status"></p>
+
+      <div id="ownerPanel" hidden>
+
+        <hr>
+
+        <h2>Manage Customer Order</h2>
+
+        <label for="ownerJobId">Storybook Order ID</label>
+
+        <input
+          type="text"
+          id="ownerJobId"
+          placeholder="Paste customer order ID"
+        >
+
+        <button type="button" id="ownerLoadBtn">
+          Load Order
+        </button>
+
+        <p id="ownerStatus" role="status"></p>
+
+        <button type="button" id="ownerGenerateBtn" disabled>
+          Generate Remaining Pages D-Z
+        </button>
+
+        <div id="ownerPages"></div>
+
+        <div id="ownerDownloads" hidden>
+          <hr>
+          <h2>Download Complete Storybook</h2>
+
+          <button type="button" id="ownerZipBtn">
+            Download ZIP
+          </button>
+
+          <button type="button" id="ownerPdfBtn">
+            Download PDF
+          </button>
+        </div>
+
+        <hr>
+
+        <button type="button" id="ownerLogoutBtn" class="secondary-button">
+          Owner Logout
+        </button>
+
+      </div>
+    </section>
+
+  </main>
+
+  <footer>
+    <p>Personalised A-Z Photo Storybook</p>
+  </footer>
+
+</body>
+</html>
