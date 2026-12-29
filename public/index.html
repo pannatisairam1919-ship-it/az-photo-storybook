@@ -1,0 +1,669 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>A–Z Photo Storybook Generator</title>
+  <meta name="description" content="Create a magical A–Z storybook starring your child.">
+
+  <style>
+    :root {
+      --cream: #fffaf3;
+      --pink: #f8e8e8;
+      --burgundy: #702b3a;
+      --gold: #c49a52;
+      --text: #34272a;
+      --muted: #76686a;
+      --white: #ffffff;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: var(--cream);
+      color: var(--text);
+    }
+
+    header {
+      text-align: center;
+      padding: 35px 16px;
+      background: linear-gradient(135deg, #fff7ed, #f6e3e5);
+      border-bottom: 2px solid #ead6c4;
+    }
+
+    header h1 {
+      color: var(--burgundy);
+      margin: 0 0 10px;
+      font-size: clamp(25px, 5vw, 38px);
+    }
+
+    header p { margin: 6px 0; color: var(--muted); }
+
+    .container {
+      width: min(950px, 92%);
+      margin: 30px auto;
+    }
+
+    .card {
+      background: var(--white);
+      border-radius: 16px;
+      padding: 24px;
+      margin-bottom: 22px;
+      box-shadow: 0 5px 22px #4b26300d;
+      border: 1px solid #f0e5df;
+    }
+
+    h2 {
+      color: var(--burgundy);
+      margin-top: 0;
+    }
+
+    label {
+      display: block;
+      margin: 16px 0 7px;
+      font-weight: bold;
+    }
+
+    input[type="text"],
+    input[type="file"],
+    input[type="password"] {
+      width: 100%;
+      padding: 13px;
+      border: 1px solid #d9c8c5;
+      border-radius: 9px;
+      font-size: 15px;
+      background: white;
+    }
+
+    button, .button {
+      border: 0;
+      border-radius: 9px;
+      padding: 13px 20px;
+      background: var(--burgundy);
+      color: white;
+      font-size: 15px;
+      font-weight: bold;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-block;
+      margin-top: 16px;
+    }
+
+    button:hover, .button:hover { opacity: .9; }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+
+    .secondary {
+      background: var(--gold);
+      color: #251b16;
+    }
+
+    .whatsapp { background: #168b4b; }
+
+    .hint {
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    .status {
+      margin-top: 15px;
+      padding: 12px;
+      border-radius: 8px;
+      background: #f7f0e8;
+      white-space: pre-wrap;
+      line-height: 1.5;
+    }
+
+    .error { color: #a32132; }
+    .success { color: #176b3b; }
+
+    .preview-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 16px;
+      margin-top: 18px;
+    }
+
+    .preview {
+      border: 1px solid #eadbd4;
+      border-radius: 12px;
+      padding: 12px;
+      text-align: center;
+      background: #fffdfb;
+    }
+
+    .preview img {
+      width: 100%;
+      aspect-ratio: 2 / 3;
+      object-fit: contain;
+      background: #f5f0eb;
+      border-radius: 8px;
+    }
+
+    .preview h3 { color: var(--burgundy); margin-bottom: 5px; }
+    .preview p { font-size: 13px; color: var(--muted); }
+
+    .hidden { display: none !important; }
+
+    details summary {
+      cursor: pointer;
+      font-weight: bold;
+      color: var(--burgundy);
+      font-size: 18px;
+    }
+
+    .owner-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    footer {
+      text-align: center;
+      padding: 25px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    @media (max-width: 550px) {
+      .card { padding: 17px; }
+      button, .button { width: 100%; text-align: center; }
+    }
+  </style>
+</head>
+
+<body>
+
+<header>
+  <h1>✨ A–Z Photo Storybook ✨</h1>
+  <p><strong>One Photo. 26 Magical Adventures.</strong></p>
+  <p>Your child becomes the hero of their own story!</p>
+  <p>మీ బిడ్డే ఈ కథలో హీరో!</p>
+</header>
+
+<main class="container">
+
+  <!-- CUSTOMER SECTION -->
+  <section class="card">
+    <h2>Create Your Child's Storybook</h2>
+    <p>Upload one clear photo and enter your child's name to create three sample pages.</p>
+
+    <form id="storyForm">
+      <label for="childName">Child's Name</label>
+      <input
+        type="text"
+        id="childName"
+        name="name"
+        placeholder="Enter child's name"
+        maxlength="40"
+        required
+      >
+
+      <label for="childPhoto">Upload Child's Photo</label>
+      <input
+        type="file"
+        id="childPhoto"
+        name="photo"
+        accept="image/jpeg,image/png,image/webp"
+        required
+      >
+
+      <p class="hint">
+        Use a clear, front-facing photo. JPG, PNG or WebP is recommended.
+      </p>
+
+      <button type="submit" id="createBtn">Generate A–C Preview</button>
+    </form>
+
+    <div id="customerStatus" class="status hidden" role="status"></div>
+  </section>
+
+  <!-- PREVIEW SECTION -->
+  <section class="card hidden" id="previewSection">
+    <h2>Your Storybook Preview</h2>
+    <p>Here are your first three sample pages.</p>
+
+    <div class="preview-grid" id="previewGrid"></div>
+
+    <div class="status">
+      <strong>Love the previews?</strong>
+      <p>Contact us on WhatsApp to place your full A–Z storybook order.</p>
+      <p class="hint">Your preview ID will be included in the WhatsApp message.</p>
+      <a
+        id="whatsappBtn"
+        class="button whatsapp"
+        href="#"
+        target="_blank"
+        rel="noopener"
+      >Order on WhatsApp</a>
+    </div>
+  </section>
+
+  <!-- OWNER DASHBOARD -->
+  <section class="card">
+    <details>
+      <summary>Owner Dashboard</summary>
+
+      <p class="hint">
+        This dashboard is for the storybook owner. Keep your access token private.
+      </p>
+
+      <label for="ownerToken">Owner Access Token</label>
+      <input
+        type="password"
+        id="ownerToken"
+        placeholder="Enter owner access token"
+        autocomplete="off"
+      >
+
+      <button id="ownerLoginBtn">Verify Owner Access</button>
+      <div id="ownerStatus" class="status hidden" role="status"></div>
+
+      <div id="ownerPanel" class="hidden">
+        <hr>
+
+        <label for="ownerJobId">Customer Preview / Job ID</label>
+        <input
+          type="text"
+          id="ownerJobId"
+          placeholder="Paste customer job ID"
+        >
+
+        <div class="owner-actions">
+          <button id="loadJobBtn" class="secondary">Load Order</button>
+          <button id="generateBtn">Generate D–Z</button>
+        </div>
+
+        <div id="jobStatus" class="status hidden" role="status"></div>
+
+        <div class="owner-actions">
+          <button id="downloadZipBtn" class="secondary">Download ZIP</button>
+          <button id="downloadPdfBtn" class="secondary">Download PDF</button>
+        </div>
+      </div>
+    </details>
+  </section>
+
+</main>
+
+<footer>
+  <p>© A–Z Photo Storybook Generator</p>
+  <p>One Photo. 26 Magical Adventures.</p>
+</footer>
+
+<script>
+  const API = "";
+
+  const form = document.getElementById("storyForm");
+  const createBtn = document.getElementById("createBtn");
+  const customerStatus = document.getElementById("customerStatus");
+  const previewSection = document.getElementById("previewSection");
+  const previewGrid = document.getElementById("previewGrid");
+  const whatsappBtn = document.getElementById("whatsappBtn");
+
+  const ownerTokenInput = document.getElementById("ownerToken");
+  const ownerLoginBtn = document.getElementById("ownerLoginBtn");
+  const ownerPanel = document.getElementById("ownerPanel");
+  const ownerStatus = document.getElementById("ownerStatus");
+  const jobStatus = document.getElementById("jobStatus");
+
+  let currentJobId = "";
+  let ownerToken = "";
+  let pollingTimer = null;
+
+  const alphabetPreview = [
+    { letter: "A", word: "Apple", caption: "A is for Apple." },
+    { letter: "B", word: "Ball", caption: "B is for Ball." },
+    { letter: "C", word: "Cat", caption: "C is for Cat." }
+  ];
+
+  function showStatus(element, message, type = "") {
+    element.classList.remove("hidden", "error", "success");
+    if (type) element.classList.add(type);
+    element.textContent = message;
+  }
+
+  function hideStatus(element) {
+    element.classList.add("hidden");
+  }
+
+  function getErrorMessage(data, fallback) {
+    return data?.error || data?.message || fallback;
+  }
+
+  function safeImageUrl(jobId, index) {
+    return `${API}/api/storybooks/${encodeURIComponent(jobId)}/pages/${index}`;
+  }
+
+  function renderPreviews(job) {
+    const pages = Array.isArray(job.pages) ? job.pages : [];
+    previewGrid.innerHTML = "";
+
+    alphabetPreview.forEach((item, index) => {
+      const page = pages.find(p => p.index === index) || pages[index];
+      const card = document.createElement("article");
+      card.className = "preview";
+
+      const heading = document.createElement("h3");
+      heading.textContent = `${item.letter} – ${item.word}`;
+      card.appendChild(heading);
+
+      if (page && (page.status === "completed" || page.status === "success" || page.imageUrl)) {
+        const img = document.createElement("img");
+        img.alt = `${item.letter} is for ${item.word}`;
+        img.src = safeImageUrl(currentJobId, index);
+        card.appendChild(img);
+      } else {
+        const placeholder = document.createElement("p");
+        placeholder.textContent = page?.status || "Generating preview...";
+        card.appendChild(placeholder);
+      }
+
+      const caption = document.createElement("p");
+      caption.textContent = item.caption;
+      card.appendChild(caption);
+
+      previewGrid.appendChild(card);
+    });
+
+    previewSection.classList.remove("hidden");
+  }
+
+  async function fetchCustomerJob(jobId) {
+    const response = await fetch(
+      `${API}/api/storybooks/${encodeURIComponent(jobId)}`
+    );
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(getErrorMessage(data, "Could not load preview."));
+    }
+
+    return data;
+  }
+
+  function startPolling(jobId) {
+    if (pollingTimer) clearInterval(pollingTimer);
+
+    pollingTimer = setInterval(async () => {
+      try {
+        const job = await fetchCustomerJob(jobId);
+        renderPreviews(job);
+
+        const pages = Array.isArray(job.pages) ? job.pages : [];
+        const completed = pages.filter(p =>
+          p.status === "completed" || p.status === "success" || p.imageUrl
+        ).length;
+
+        showStatus(
+          customerStatus,
+          `Preview generation: ${completed} of 3 pages completed.`
+        );
+
+        if (
+          completed >= 3 ||
+          job.status === "completed" ||
+          job.status === "awaiting_owner" ||
+          job.status === "preview_ready"
+        ) {
+          clearInterval(pollingTimer);
+          pollingTimer = null;
+          showStatus(
+            customerStatus,
+            "Your A–C preview is ready! You can now place your order on WhatsApp.",
+            "success"
+          );
+          updateWhatsAppLink(jobId);
+        }
+
+        if (job.status === "failed") {
+          clearInterval(pollingTimer);
+          pollingTimer = null;
+          showStatus(customerStatus, "Preview generation failed. Please try again.", "error");
+        }
+      } catch (error) {
+        clearInterval(pollingTimer);
+        pollingTimer = null;
+        showStatus(customerStatus, error.message, "error");
+      }
+    }, 4000);
+  }
+
+  function updateWhatsAppLink(jobId) {
+    const childName = document.getElementById("childName").value.trim();
+
+    const message =
+      `Hello! I would like to order a full A-Z Photo Storybook.\n` +
+      `Child's Name: ${childName}\n` +
+      `Preview Job ID: ${jobId}\n` +
+      `Please share the order and payment details.`;
+
+    whatsappBtn.href =
+      "https://wa.me/919848244317?text=" + encodeURIComponent(message);
+  }
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+
+    const name = document.getElementById("childName").value.trim();
+    const photo = document.getElementById("childPhoto").files[0];
+
+    if (!name || !photo) {
+      showStatus(customerStatus, "Please enter a name and select a photo.", "error");
+      return;
+    }
+
+    if (!["image/jpeg", "image/png", "image/webp"].includes(photo.type)) {
+      showStatus(customerStatus, "Please upload a JPG, PNG or WebP image.", "error");
+      return;
+    }
+
+    if (pollingTimer) clearInterval(pollingTimer);
+
+    createBtn.disabled = true;
+    createBtn.textContent = "Creating preview...";
+    showStatus(customerStatus, "Uploading your photo and starting A–C generation...");
+
+    previewSection.classList.add("hidden");
+    previewGrid.innerHTML = "";
+
+    try {
+      const formData = new FormData();
+      formData.append("name", name);
+      formData.append("photo", photo);
+
+      const response = await fetch(`${API}/api/storybooks`, {
+        method: "POST",
+        body: formData
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(getErrorMessage(data, "Could not create storybook."));
+      }
+
+      currentJobId = data.id || data.jobId;
+
+      if (!currentJobId) {
+        throw new Error("The server did not return a job ID.");
+      }
+
+      updateWhatsAppLink(currentJobId);
+      renderPreviews(data);
+      startPolling(currentJobId);
+
+    } catch (error) {
+      showStatus(customerStatus, error.message, "error");
+    } finally {
+      createBtn.disabled = false;
+      createBtn.textContent = "Generate A–C Preview";
+    }
+  });
+
+  // OWNER AUTHENTICATION
+  async function ownerFetch(url, options = {}) {
+    const response = await fetch(url, {
+      ...options,
+      headers: {
+        ...(options.headers || {}),
+        Authorization: `Bearer ${ownerToken}`
+      }
+    });
+
+    const contentType = response.headers.get("content-type") || "";
+
+    if (!response.ok) {
+      let message = "Owner request failed.";
+      if (contentType.includes("application/json")) {
+        const data = await response.json();
+        message = getErrorMessage(data, message);
+      } else {
+        message = await response.text();
+      }
+      throw new Error(message);
+    }
+
+    return response;
+  }
+
+  ownerLoginBtn.addEventListener("click", async () => {
+    const token = ownerTokenInput.value.trim();
+
+    if (!token) {
+      showStatus(ownerStatus, "Enter your owner access token.", "error");
+      return;
+    }
+
+    ownerToken = token;
+    ownerLoginBtn.disabled = true;
+
+    try {
+      const response = await ownerFetch(`${API}/api/owner/check`);
+      const data = await response.json();
+
+      if (!response.ok || data.authorized === false) {
+        throw new Error("Owner authentication failed.");
+      }
+
+      ownerPanel.classList.remove("hidden");
+      showStatus(ownerStatus, "Owner access verified.", "success");
+
+    } catch (error) {
+      ownerToken = "";
+      ownerPanel.classList.add("hidden");
+      showStatus(ownerStatus, error.message, "error");
+    } finally {
+      ownerLoginBtn.disabled = false;
+    }
+  });
+
+  // LOAD CUSTOMER ORDER
+  document.getElementById("loadJobBtn").addEventListener("click", async () => {
+    const jobId = document.getElementById("ownerJobId").value.trim();
+
+    if (!jobId) {
+      showStatus(jobStatus, "Enter a customer job ID.", "error");
+      return;
+    }
+
+    try {
+      const response = await ownerFetch(
+        `${API}/api/owner/storybooks/${encodeURIComponent(jobId)}`
+      );
+      const job = await response.json();
+
+      currentJobId = job.id || jobId;
+
+      showStatus(
+        jobStatus,
+        `Order loaded.\nJob ID: ${currentJobId}\nStatus: ${job.status || "Available"}\nStage: ${job.stage || "Preview"}`
+      );
+
+    } catch (error) {
+      showStatus(jobStatus, error.message, "error");
+    }
+  });
+
+  // GENERATE REMAINING D–Z
+  document.getElementById("generateBtn").addEventListener("click", async () => {
+    const jobId = document.getElementById("ownerJobId").value.trim();
+
+    if (!jobId) {
+      showStatus(jobStatus, "Load a customer job first.", "error");
+      return;
+    }
+
+    const button = document.getElementById("generateBtn");
+    button.disabled = true;
+    button.textContent = "Generating D–Z...";
+
+    try {
+      const response = await ownerFetch(
+        `${API}/api/owner/storybooks/${encodeURIComponent(jobId)}/generate-remaining`,
+        { method: "POST" }
+      );
+
+      const data = await response.json();
+
+      showStatus(
+        jobStatus,
+        data.message || "Remaining pages generation has started. Keep checking the order status.",
+        "success"
+      );
+
+    } catch (error) {
+      showStatus(jobStatus, error.message, "error");
+    } finally {
+      button.disabled = false;
+      button.textContent = "Generate D–Z";
+    }
+  });
+
+  // DOWNLOAD ZIP OR PDF
+  async function downloadOwnerFile(format) {
+    const jobId = document.getElementById("ownerJobId").value.trim();
+
+    if (!jobId) {
+      showStatus(jobStatus, "Enter a customer job ID first.", "error");
+      return;
+    }
+
+    try {
+      const response = await ownerFetch(
+        `${API}/api/owner/storybooks/${encodeURIComponent(jobId)}/download.${format}`
+      );
+
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+
+      link.href = url;
+      link.download = `storybook-${jobId}.${format}`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+
+      URL.revokeObjectURL(url);
+
+      showStatus(jobStatus, `${format.toUpperCase()} download started.`, "success");
+
+    } catch (error) {
+      showStatus(jobStatus, error.message, "error");
+    }
+  }
+
+  document.getElementById("downloadZipBtn").addEventListener("click", () => {
+    downloadOwnerFile("zip");
+  });
+
+  document.getElementById("downloadPdfBtn").addEventListener("click", () => {
+    downloadOwnerFile("pdf");
+  });
+</script>
+
+</body>
+</html>
