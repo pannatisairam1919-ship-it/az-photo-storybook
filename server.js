@@ -1,0 +1,912 @@
+import express from "express";
+import multer from "multer";
+import OpenAI, { toFile } from "openai";
+import archiver from "archiver";
+import PDFDocument from "pdfkit";
+import dotenv from "dotenv";
+import path from "path";
+import { fileURLToPath } from "url";
+import { randomUUID, timingSafeEqual } from "crypto";
+
+dotenv.config();
+
+const app = express();
+const PORT = process.env.PORT || 3000;
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
+
+const openai = new OpenAI({
+  apiKey: process.env.OPENAI_API_KEY
+});
+
+const IMAGE_MODEL = process.env.OPENAI_IMAGE_MODEL || "gpt-image-1";
+const IMAGE_SIZE = "1024x1536";
+const IMAGE_QUALITY = "low";
+const PREVIEW_COUNT = 3;
+const MAX_UPLOAD_SIZE = 12 * 1024 * 1024;
+const MAX_PAGE_RETRIES = 3;
+const JOB_EXPIRY = 3 * 60 * 60 * 1000;
+
+const jobs = new Map();
+
+app.use(express.json());
+app.use(express.static(path.join(ROOT, "public")));
+
+// ==========================================
+// A-Z STORYBOOK CONTENT
+// ==========================================
+
+const alphabet = [
+  ["A", "Apple", "A is for Apple. The character picks a shiny red apple."],
+  ["B", "Ball", "B is for Ball. The character plays with a colourful ball."],
+  ["C", "Cat", "C is for Cat. The character meets a cute little cat."],
+  ["D", "Dog", "D is for Dog. The character makes a new puppy friend."],
+  ["E", "Elephant", "E is for Elephant. The character meets a gentle elephant."],
+  ["F", "Fish", "F is for Fish. The character watches fish swim."],
+  ["G", "Giraffe", "G is for Giraffe. The character sees a tall giraffe."],
+  ["H", "House", "H is for House. The character builds a little dream house."],
+  ["I", "Ice Cream", "I is for Ice Cream. The character enjoys a yummy treat."],
+  ["J", "Juice", "J is for Juice. The character drinks fresh fruit juice."],
+  ["K", "Kite", "K is for Kite. The character flies a kite in the sky."],
+  ["L", "Lion", "L is for Lion. The character meets the king of the jungle."],
+  ["M", "Monkey", "M is for Monkey. The character watches a playful monkey."],
+  ["N", "Nest", "N is for Nest. The character discovers a bird's nest."],
+  ["O", "Orange", "O is for Orange. The character finds a juicy orange."],
+  ["P", "Parrot", "P is for Parrot. The character meets a colourful parrot."],
+  ["Q", "Queen", "Q is for Queen. The character visits a kind queen."],
+  ["R", "Rabbit", "R is for Rabbit. The character plays with a fluffy rabbit."],
+  ["S", "Sun", "S is for Sun. The character enjoys a sunny morning."],
+  ["T", "Train", "T is for Train. The character goes on a train adventure."],
+  ["U", "Umbrella", "U is for Umbrella. The character dances in the rain."],
+  ["V", "Van", "V is for Van. The character takes a fun road trip."],
+  ["W", "Watch", "W is for Watch. The character learns to tell the time."],
+  ["X", "Xylophone", "X is for Xylophone. The character plays a happy tune."],
+  ["Y", "Yellow", "Y is for Yellow. The character finds a bright yellow flower."],
+  ["Z", "Zebra", "Z is for Zebra. The character meets a striped zebra."]
+].map(([letter, word, sentence]) => ({
+  letter,
+  word,
+  sentence
+}));
+
+const scenes = [
+  "A sunny orchard filled with shiny red apples and green trees.",
+  "A colourful playground with a bright ball and green grass.",
+  "A cosy garden with a cute friendly cat.",
+  "A cheerful park with a playful puppy.",
+  "A beautiful wildlife sanctuary with a gentle elephant.",
+  "A clear blue pond with colourful fish swimming.",
+  "A green safari landscape with a tall giraffe.",
+  "A colourful garden beside a beautiful little house.",
+  "A cheerful ice cream shop with colourful decorations.",
+  "A tropical fruit garden with fresh juice.",
+  "A sunny open field with a colourful kite flying.",
+  "A lush green jungle with a friendly lion.",
+  "A tropical forest with a playful monkey.",
+  "A leafy tree with a little bird nest.",
+  "A sunny fruit garden filled with orange trees.",
+  "A tropical garden with a colourful parrot.",
+  "A beautiful royal palace with a friendly queen.",
+  "A flower garden with a fluffy rabbit.",
+  "A sunny meadow with bright flowers.",
+  "A beautiful railway station with a colourful train.",
+  "A rainy garden with colourful umbrellas.",
+  "A scenic country road with a cheerful van.",
+  "A colourful learning room with a watch.",
+  "A musical room with a bright xylophone.",
+  "A flower garden filled with yellow flowers.",
+  "A green safari landscape with a friendly zebra."
+];
+
+// ==========================================
+// CLOTHING AND POSE RANDOMISATION
+// ==========================================
+
+const outfits = [
+  "casual T-shirt with denim shorts",
+  "traditional Indian kurta and pajama",
+  "colourful dungarees over a printed T-shirt",
+  "casual shirt and cotton trousers",
+  "colourful hoodie and joggers",
+  "festive ethnic jacket and trousers",
+  "striped polo shirt and shorts",
+  "printed shirt and denim jeans",
+  "waistcoat over a casual shirt",
+  "colourful sweatshirt and joggers",
+  "traditional Indian festive outfit",
+  "summer shirt and cargo shorts",
+  "denim jacket over a bright T-shirt",
+  "colourful kurta with Nehru jacket",
+  "sporty tracksuit",
+  "floral shirt and beige shorts",
+  "pastel sweater and smart trousers",
+  "modern casual jacket and jeans",
+  "colourful cotton shirt and trousers",
+  "elegant traditional Indian outfit",
+  "checked shirt and chinos",
+  "colourful bomber jacket",
+  "sleeveless jacket over a kurta",
+  "cotton sweatshirt and denim trousers",
+  "smart casual blazer and T-shirt",
+  "traditional printed kurta"
+];
+
+const colours = [
+  "royal blue and white", "mustard yellow and navy",
+  "emerald green and cream", "coral orange and beige",
+  "lavender and white", "burgundy and cream",
+  "turquoise and grey", "sky blue and dark blue",
+  "mint green and white", "magenta and charcoal",
+  "peach and olive green", "red and beige",
+  "purple and gold", "teal and mustard",
+  "pink and navy", "orange and turquoise",
+  "forest green and brown", "cream and maroon",
+  "aqua and coral", "lime green and navy",
+  "chocolate brown and cream", "peach and white",
+  "cobalt blue and yellow", "dusty rose and grey",
+  "sea green and beige", "sunshine yellow and white"
+];
+
+const poses = [
+  "standing naturally and smiling",
+  "walking happily towards the camera",
+  "sitting comfortably and smiling",
+  "slightly turning towards the camera",
+  "raising one hand excitedly",
+  "looking at the featured object curiously",
+  "kneeling and interacting with the object",
+  "gently reaching towards the featured object",
+  "standing sideways with a natural smile",
+  "jumping joyfully",
+  "holding the featured object naturally",
+  "looking towards the background with wonder",
+  "sitting on a colourful bench",
+  "taking a playful step forward",
+  "waving happily towards the camera",
+  "bending slightly to explore something",
+  "standing with hands naturally positioned",
+  "laughing naturally",
+  "turning around to look at the object",
+  "walking through the environment",
+  "sitting on the grass and smiling",
+  "standing with one foot slightly forward",
+  "pointing towards the featured object",
+  "looking upwards with excitement",
+  "holding both hands together happily",
+  "standing beside the featured object"
+];
+
+function shuffle(array) {
+  const result = [...array];
+
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [result[i], result[j]] = [result[j], result[i]];
+  }
+
+  return result;
+}
+
+function createPageStyles() {
+  const a = shuffle(outfits);
+  const b = shuffle(colours);
+  const c = shuffle(poses);
+
+  return alphabet.map((_, index) => ({
+    outfit: a[index],
+    colour: b[index],
+    pose: c[index]
+  }));
+}
+
+// ==========================================
+// UPLOAD CONFIGURATION
+// ==========================================
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_UPLOAD_SIZE },
+  fileFilter(req, file, callback) {
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.mimetype)) {
+      return callback(new Error("Please upload a JPG, PNG or WebP image."));
+    }
+
+    callback(null, true);
+  }
+});
+
+// ==========================================
+// OWNER AUTHENTICATION
+// ==========================================
+
+function ownerAuth(req, res, next) {
+  const expectedToken = process.env.OWNER_ACCESS_TOKEN;
+  const suppliedToken = (req.headers.authorization || "")
+    .replace(/^Bearer\s+/i, "");
+
+  if (!expectedToken) {
+    return res.status(500).json({
+      error: "OWNER_ACCESS_TOKEN is not configured in Render."
+    });
+  }
+
+  const expected = Buffer.from(expectedToken);
+  const supplied = Buffer.from(suppliedToken);
+
+  if (
+    expected.length !== supplied.length ||
+    !timingSafeEqual(expected, supplied)
+  ) {
+    return res.status(401).json({
+      error: "Invalid owner access token."
+    });
+  }
+
+  next();
+}
+
+// ==========================================
+// JOB HELPERS
+// ==========================================
+
+function getJob(id) {
+  return jobs.get(id);
+}
+
+function readyCount(job) {
+  return job.pages.filter(p => p.status === "ready").length;
+}
+
+function failedCount(job) {
+  return job.pages.filter(p => p.status === "failed").length;
+}
+
+function updateStatus(job) {
+  const ready = readyCount(job);
+  const failed = failedCount(job);
+  const processing = job.pages.some(p => p.status === "processing");
+
+  if (ready === 26) {
+    job.status = "completed";
+  } else if (processing) {
+    job.status = ready >= 3 ? "generating_remaining" : "processing";
+  } else if (ready >= 3) {
+    job.status = failed ? "partial" : "preview_ready";
+  } else if (failed) {
+    job.status = ready ? "preview_failed" : "failed";
+  } else {
+    job.status = "processing";
+  }
+
+  job.updatedAt = Date.now();
+}
+
+function getStage(job) {
+  if (job.generatingRemaining) return "generating_remaining";
+
+  if (job.pages.some(p => p.status === "processing")) {
+    return readyCount(job) >= 3
+      ? "generating_remaining"
+      : "generating_preview";
+  }
+
+  if (job.status === "completed") return "completed";
+  if (job.status === "preview_ready") return "preview_ready";
+  if (job.status === "preview_failed") return "preview_failed";
+  if (job.status === "failed") return "failed";
+
+  return job.status;
+}
+
+function publicJob(job) {
+  return {
+    id: job.id,
+    jobId: job.id,
+    orderId: job.id,
+    characterName: job.characterName,
+    status: job.status,
+    stage: getStage(job),
+    pages: job.pages.slice(0, 3).map(p => ({
+      index: p.index,
+      letter: p.letter,
+      word: p.word,
+      sentence: p.sentence,
+      status: p.status,
+      error: p.error
+    })),
+    readyCount: readyCount(job),
+    failedCount: failedCount(job)
+  };
+}
+
+function ownerJob(job) {
+  return {
+    id: job.id,
+    jobId: job.id,
+    orderId: job.id,
+    characterName: job.characterName,
+    status: job.status,
+    stage: getStage(job),
+    pages: job.pages.map(p => ({
+      index: p.index,
+      letter: p.letter,
+      word: p.word,
+      sentence: p.sentence,
+      status: p.status,
+      error: p.error,
+      retries: p.retries
+    })),
+    readyCount: readyCount(job),
+    failedCount: failedCount(job)
+  };
+}
+
+// ==========================================
+// IMAGE PROMPT
+// ==========================================
+
+function makePrompt(job, index) {
+  const item = alphabet[index];
+  const scene = scenes[index];
+  const style = job.pageStyles[index];
+
+  return `
+Create a beautiful vertical children's storybook illustration.
+
+The character's name is ${job.characterName}.
+
+IMPORTANT FACE IDENTITY:
+Use the uploaded original photograph as the face reference.
+Preserve the person's facial identity as closely as possible,
+including face shape, eyes, nose, lips and skin tone.
+Do not intentionally change the person's identity.
+Do not use another generated page as the face reference.
+
+LETTER: ${item.letter}
+FEATURED WORD: ${item.word}
+STORY: ${item.sentence}
+
+CLOTHING:
+${style.outfit}
+Colour combination: ${style.colour}
+
+POSE:
+${style.pose}
+
+BACKGROUND:
+${scene}
+
+Create a detailed, colourful, child-friendly environment.
+Make the character naturally interact with the featured object.
+Use attractive lighting, realistic textures and polished 3D
+storybook illustration styling.
+
+Vertical portrait composition.
+No watermark, logo, border or written text in the image.
+Do not print the story sentence inside the illustration.
+`;
+}
+
+//
+// ==========================================
+// GENERATE ONE PAGE
+// ==========================================
+
+async function generatePage(job, index) {
+  const page = job.pages[index];
+
+  page.status = "processing";
+  page.error = null;
+  job.updatedAt = Date.now();
+
+  try {
+    const photoFile = await toFile(
+      job.photo,
+      "original-photo",
+      { type: job.photoMimeType }
+    );
+
+    const result = await openai.images.edit({
+      model: IMAGE_MODEL,
+      image: photoFile,
+      prompt: makePrompt(job, index),
+      size: IMAGE_SIZE,
+      quality: IMAGE_QUALITY
+    });
+
+    const base64 = result.data?.[0]?.b64_json;
+
+    if (!base64) {
+      throw new Error("OpenAI did not return an image.");
+    }
+
+    page.image = Buffer.from(base64, "base64");
+    page.status = "ready";
+    page.error = null;
+
+  } catch (error) {
+    console.error(
+      `Image generation failed for ${page.letter}:`,
+      error.message
+    );
+
+    page.status = "failed";
+    page.error = error.message || "Image generation failed.";
+  }
+
+  updateStatus(job);
+}
+
+// ==========================================
+// GENERATE PAGES SEQUENTIALLY
+// ==========================================
+
+async function generateRange(job, start, end) {
+  for (let i = start; i <= end; i++) {
+    await generatePage(job, i);
+  }
+
+  updateStatus(job);
+}
+
+// ==========================================
+// HEALTH CHECK
+// ==========================================
+
+app.get("/api/health", (req, res) => {
+  res.json({
+    success: true,
+    message: "A-Z Storybook API is running."
+  });
+});
+
+// ==========================================
+// CREATE STORYBOOK
+// ==========================================
+
+app.post(
+  "/api/storybooks",
+  upload.single("photo"),
+  async (req, res) => {
+    try {
+      if (!process.env.OPENAI_API_KEY) {
+        return res.status(500).json({
+          error: "OPENAI_API_KEY is missing in Render."
+        });
+      }
+
+      if (!req.file) {
+        return res.status(400).json({
+          error: "Please upload a photo."
+        });
+      }
+
+      const characterName = String(
+        req.body.characterName || ""
+      ).trim();
+
+      if (!characterName) {
+        return res.status(400).json({
+          error: "Please enter the character name."
+        });
+      }
+
+      const id = randomUUID();
+
+      const job = {
+        id,
+        characterName,
+        photo: req.file.buffer,
+        photoMimeType: req.file.mimetype,
+        pageStyles: createPageStyles(),
+        pages: alphabet.map((item, index) => ({
+          index,
+          letter: item.letter,
+          word: item.word,
+          sentence: item.sentence,
+          status: "pending",
+          image: null,
+          error: null,
+          retries: 0
+        })),
+        status: "processing",
+        generatingRemaining: false,
+        createdAt: Date.now(),
+        updatedAt: Date.now()
+      };
+
+      jobs.set(id, job);
+
+      // Start A-C generation in the background.
+      generateRange(job, 0, 2).catch(error => {
+        console.error("Preview process error:", error);
+      });
+
+      res.status(202).json({
+        success: true,
+        id,
+        jobId: id,
+        orderId: id,
+        characterName,
+        status: "processing",
+        stage: "generating_preview"
+      });
+
+    } catch (error) {
+      console.error("Create storybook error:", error);
+
+      res.status(500).json({
+        error: error.message || "Unable to create storybook."
+      });
+    }
+  }
+);
+
+// ==========================================
+// CUSTOMER STATUS
+// ==========================================
+
+app.get("/api/storybooks/:id", (req, res) => {
+  const job = getJob(req.params.id);
+
+  if (!job) {
+    return res.status(404).json({
+      error: "Storybook not found. Please create it again."
+    });
+  }
+
+  res.json(publicJob(job));
+});
+
+// ==========================================
+// CUSTOMER PREVIEW IMAGES A-C
+// ==========================================
+
+app.get("/api/storybooks/:id/pages/:index", (req, res) => {
+  const job = getJob(req.params.id);
+  const index = Number(req.params.index);
+
+  if (!job) {
+    return res.status(404).json({
+      error: "Storybook not found."
+    });
+  }
+
+  if (!Number.isInteger(index) || index < 0 || index > 2) {
+    return res.status(403).json({
+      error: "Only A-C preview pages are available."
+    });
+  }
+
+  const page = job.pages[index];
+
+  if (!page.image || page.status !== "ready") {
+    return res.status(404).json({
+      error: "Image is not ready."
+    });
+  }
+
+  res.setHeader("Content-Type", "image/png");
+  res.setHeader("Cache-Control", "no-store");
+  res.send(page.image);
+});
+
+// ==========================================
+// OWNER LOGIN CHECK
+// ==========================================
+
+app.get("/api/owner/check", ownerAuth, (req, res) => {
+  res.json({
+    success: true,
+    authenticated: true
+  });
+});
+
+// ==========================================
+// OWNER STORYBOOK DETAILS
+// ==========================================
+
+app.get(
+  "/api/owner/storybooks/:id",
+  ownerAuth,
+  (req, res) => {
+    const job = getJob(req.params.id);
+
+    if (!job) {
+      return res.status(404).json({
+        error: "Storybook not found."
+      });
+    }
+
+    res.json(ownerJob(job));
+  }
+);
+
+// ==========================================
+// OWNER A-Z IMAGES
+// ==========================================
+
+app.get(
+  "/api/owner/storybooks/:id/pages/:index",
+  ownerAuth,
+  (req, res) => {
+    const job = getJob(req.params.id);
+    const index = Number(req.params.index);
+
+    if (!job) {
+      return res.status(404).json({
+        error: "Storybook not found."
+      });
+    }
+
+    if (!Number.isInteger(index) || index < 0 || index >= 26) {
+      return res.status(400).json({
+        error: "Invalid page index."
+      });
+    }
+
+    const page = job.pages[index];
+
+    if (!page.image || page.status !== "ready") {
+      return res.status(404).json({
+        error: "Image is not ready."
+      });
+    }
+
+    res.setHeader("Content-Type", "image/png");
+    res.setHeader("Cache-Control", "no-store");
+    res.send(page.image);
+  }
+);
+
+// ==========================================
+// OWNER GENERATE REMAINING D-Z
+// ==========================================
+
+app.post(
+  "/api/owner/storybooks/:id/generate-remaining",
+  ownerAuth,
+  async (req, res) => {
+    const job = getJob(req.params.id);
+
+    if (!job) {
+      return res.status(404).json({
+        error: "Storybook not found."
+      });
+    }
+
+    if (job.generatingRemaining) {
+      return res.status(409).json({
+        error: "Generation is already running."
+      });
+    }
+
+    if (job.pages.slice(0, 3).some(p => p.status !== "ready")) {
+      return res.status(409).json({
+        error: "Please make sure all preview pages A-C are ready first."
+      });
+    }
+
+    job.generatingRemaining = true;
+
+    res.status(202).json({
+      success: true,
+      jobId: job.id,
+      message: "Remaining page generation started."
+    });
+
+    try {
+      for (let i = 3; i < 26; i++) {
+        if (job.pages[i].status !== "ready") {
+          await generatePage(job, i);
+        }
+      }
+    } finally {
+      job.generatingRemaining = false;
+      updateStatus(job);
+    }
+  }
+);
+
+// ==========================================
+// OWNER RETRY PAGE
+// ==========================================
+
+app.post(
+  "/api/owner/storybooks/:id/pages/:index/retry",
+  ownerAuth,
+  async (req, res) => {
+    const job = getJob(req.params.id);
+    const index = Number(req.params.index);
+
+    if (!job) {
+      return res.status(404).json({
+        error: "Storybook not found."
+      });
+    }
+
+    if (!Number.isInteger(index) || index < 0 || index >= 26) {
+      return res.status(400).json({
+        error: "Invalid page index."
+      });
+    }
+
+    const page = job.pages[index];
+
+    if (page.status === "processing") {
+      return res.status(409).json({
+        error: "Page is already generating."
+      });
+    }
+
+    if (page.retries >= MAX_PAGE_RETRIES) {
+      return res.status(429).json({
+        error: "Maximum retry attempts reached."
+      });
+    }
+
+    page.retries++;
+
+    res.status(202).json({
+      success: true,
+      message: `Retry started for ${page.letter}.`
+    });
+
+    await generatePage(job, index);
+  }
+);
+// ==========================================
+// OWNER ZIP DOWNLOAD
+// ==========================================
+
+app.get(
+  "/api/owner/storybooks/:id/download.zip",
+  ownerAuth,
+  (req, res) => {
+    const job = getJob(req.params.id);
+
+    if (!job) {
+      return res.status(404).json({
+        error: "Storybook not found."
+      });
+    }
+
+    const pages = job.pages.filter(
+      p => p.status === "ready" && p.image
+    );
+
+    if (!pages.length) {
+      return res.status(400).json({
+        error: "No images available."
+      });
+    }
+
+    res.setHeader("Content-Type", "application/zip");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="storybook-${job.id}.zip"`
+    );
+
+    const archive = archiver("zip", {
+      zlib: { level: 9 }
+    });
+
+    archive.on("error", error => {
+      console.error("ZIP error:", error);
+      res.destroy(error);
+    });
+
+    archive.pipe(res);
+
+    for (const page of pages) {
+      archive.append(page.image, {
+        name: `${page.letter}-${page.word}.png`
+      });
+    }
+
+    archive.finalize();
+  }
+);
+
+// ==========================================
+// OWNER PDF DOWNLOAD
+// ==========================================
+
+app.get(
+  "/api/owner/storybooks/:id/download.pdf",
+  ownerAuth,
+  (req, res) => {
+    const job = getJob(req.params.id);
+
+    if (!job) {
+      return res.status(404).json({
+        error: "Storybook not found."
+      });
+    }
+
+    const pages = job.pages.filter(
+      p => p.status === "ready" && p.image
+    );
+
+    if (!pages.length) {
+      return res.status(400).json({
+        error: "No images available."
+      });
+    }
+
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="storybook-${job.id}.pdf"`
+    );
+
+    const pdf = new PDFDocument({
+      size: "A4",
+      margin: 0,
+      autoFirstPage: false
+    });
+
+    pdf.on("error", error => {
+      console.error("PDF error:", error);
+      res.destroy(error);
+    });
+
+    pdf.pipe(res);
+
+   for (const page of pages) {
+      pdf.addPage({
+        size: "A4",
+        margin: 0
+      });
+
+      pdf.image(page.image, 0, 0, {
+        fit: [595.28, 841.89],
+        align: "center",
+        valign: "center"
+      });
+    }
+
+    pdf.end();
+  }
+);
+
+// ==========================================
+// EXPIRE OLD JOBS
+// ==========================================
+
+setInterval(() => {
+  const now = Date.now();
+
+  for (const [id, job] of jobs.entries()) {
+    const busy =
+      job.generatingRemaining ||
+      job.pages.some(p => p.status === "processing");
+
+    if (!busy && now - job.updatedAt > JOB_EXPIRY) {
+      jobs.delete(id);
+    }
+  }
+}, 15 * 60 * 1000);
+
+// ==========================================
+// ERROR HANDLER
+// ==========================================
+
+app.use((error, req, res, next) => {
+  console.error("Request error:", error);
+
+  if (res.headersSent) {
+    return next(error);
+  }
+
+  res.status(400).json({
+    error: error.message || "Request failed."
+  });
+});
+
+// ==========================================
+// START SERVER
+// ==========================================
+
+app.listen(PORT, () => {
+  console.log(`A-Z Storybook server running on port ${PORT}`);
+});
