@@ -665,12 +665,13 @@ app.post(
         });
 
       res.status(202).json({
-        success: true,
-        id,
-        characterName,
-        status: "processing",
-        message: "Your storybook preview is being generated."
-      });
+  success: true,
+  id: id,
+  orderId: id,
+  characterName,
+  status: "processing",
+  message: "Your storybook preview is being generated."
+});
 
     } catch (error) {
       console.error("Create storybook error:", error);
