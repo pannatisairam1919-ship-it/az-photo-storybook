@@ -305,6 +305,7 @@ function renderCustomerProgress(job) {
   );
 }
 
+
 function renderCustomerPages(job) {
   const grid = $("pagesGrid");
   if (!grid) return;
@@ -324,24 +325,11 @@ function renderCustomerPages(job) {
       image.src =
         `/api/storybooks/${encodeURIComponent(currentJobId)}/pages/${index}`;
 
-      image.alt = `Storybook page ${page.letter}`;
+      image.alt = `Illustrated storybook page ${page.letter}`;
       image.loading = "lazy";
 
-      const badge = document.createElement("span");
-      badge.className = "letter-badge";
-      badge.textContent = page.letter;
-
       imageWrap.appendChild(image);
-      imageWrap.appendChild(badge);
       card.appendChild(imageWrap);
-
-      const heading = document.createElement("h3");
-      heading.textContent = `${page.letter} – ${page.word}`;
-      card.appendChild(heading);
-
-      const story = document.createElement("p");
-      story.textContent = page.sentence || "";
-      card.appendChild(story);
 
       const download = document.createElement("a");
       download.className = "page-download";
@@ -362,7 +350,7 @@ function renderCustomerPages(job) {
       message.textContent =
         page.status === "failed"
           ? "This illustration could not be generated."
-          : "Creating your illustration...";
+          : "Creating your beautiful illustration...";
 
       pending.appendChild(letter);
       pending.appendChild(message);
