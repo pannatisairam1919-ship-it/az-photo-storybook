@@ -473,37 +473,236 @@ at the bottom of the illustration.
 
 Display this EXACT sentence:
 
-"${sentence}"
 
-Preserve the exact spelling, punctuation and wording.
-Do not shorten, rewrite or add words.
+function makePrompt(job, index) {
+  const item = alphabet[index];
+  const scene = scenes[index];
+  const style = job.pageStyles[index];
+  const name = job.characterName.trim();
 
-Use large, friendly and highly readable typography.
-Make sure the complete sentence fits inside the panel.
+  const sentence = item.sentence
+    .replace(/The character/gi, name);
 
-COMPOSITION:
-Create a full-page vertical portrait illustration.
-Show the child naturally interacting with the featured
-object or animal.
+  const displayLetter =
+    item.letter + item.letter.toLowerCase();
+
+  const emotionalDirection = [
+    "Show genuine excitement and delight while discovering the apple.",
+    "Show energetic happiness and playful concentration while playing with the ball.",
+    "Show tenderness and affection with a gentle smile while meeting the cat.",
+    "Show joyful excitement and warmth while making friends with the puppy.",
+    "Show wonder and amazement while gently interacting with the elephant.",
+    "Show fascinated curiosity while observing colourful fish.",
+    "Show surprise and wonder while looking up at the tall giraffe.",
+    "Show pride and happiness while building the little house.",
+    "Show joyful anticipation and delight while enjoying ice cream.",
+    "Show refreshing happiness while drinking fruit juice.",
+    "Show excitement and concentration while flying the kite.",
+    "Show respectful curiosity and wonder while meeting the lion.",
+    "Show playful amusement while watching the monkey.",
+    "Show gentle curiosity while discovering the bird's nest.",
+    "Show cheerful delight while discovering the orange.",
+    "Show friendly excitement while meeting the colourful parrot.",
+    "Show admiration and happiness while visiting the queen.",
+    "Show affection and tenderness while playing with the rabbit.",
+    "Show peaceful happiness while enjoying the sunshine.",
+    "Show adventurous excitement while exploring the train.",
+    "Show playful joy while dancing in the rain.",
+    "Show excitement and confidence during the road trip.",
+    "Show concentration and curiosity while learning the time.",
+    "Show musical excitement while playing the xylophone.",
+    "Show delight and wonder while discovering yellow flowers.",
+    "Show friendly excitement while meeting the zebra."
+  ];
+
+  return `
+Create ONE premium-quality vertical A-Z children's
+storybook illustration.
+
+CHARACTER NAME:
+${name}
+
+REFERENCE PHOTO AND FACE IDENTITY:
+
+Use the uploaded original photograph as the primary
+identity reference for the child.
+
+Preserve the child's recognizable facial identity,
+including face shape, eyes, nose, lips, skin tone,
+hairline and distinctive facial features.
+
+Keep the face realistic, natural and consistent.
+Do not replace the child with a generic character.
+Never use another generated page as the face reference.
+
+ART STYLE:
+
+Premium realistic 3D children's storybook illustration.
+High-end animated movie quality with realistic facial
+details, expressive eyes, natural hair and soft skin texture.
+
+Beautiful cinematic lighting, rich colours,
+natural proportions and polished professional quality.
+
+PAGE CONTENT:
+
+Alphabet: ${item.letter}
+Featured word: ${item.word}
+Main heading: ${displayLetter}
+
+SCENE:
+
+${scene}
+
+CHARACTER ACTION:
+
+${style.pose}
+
+CLOTHING:
+
+${style.outfit}
+Colour combination: ${style.colour}
+
+Use only the specified outfit.
+Use modern casual western clothing or sportswear.
+Do not add religious clothing or religious headwear.
+Keep the character's head uncovered.
+
+FACIAL EXPRESSION:
+
+${emotionalDirection[index]}
+
+Make the facial expression match the action and story.
+Use natural body language, believable hand positions
+and appropriate eye direction.
+
+========================================
+TOP ALPHABET HEADING
+========================================
+
+Display ONLY:
+
+"${displayLetter}"
+
+Position the alphabet heading in the UPPER-LEFT
+CORNER of the image.
+
+Make both uppercase and lowercase letters
+large, bold, elegant and clearly readable.
+
+Use beautiful dark royal-blue serif typography,
+similar to a premium children's alphabet picture book.
+
+The letters must appear directly over the natural
+sky or background of the illustration.
+
+Use subtle natural text shadow if needed.
+
+ABSOLUTELY NO:
+- Banner
+- Box
+- Border
+- Frame
+- Decorative panel
+- Background shape
+- Extra heading text
+
+Do not display the featured word separately.
+Do not write "A is for Apple".
+Do not write "B is for Ball".
+
+========================================
+CENTRE CHARACTER ILLUSTRATION
+========================================
+
+The child must be the main focus of the page.
+
+Show the child naturally interacting with the
+featured object or animal.
+
+Use a beautiful full-page environment with
+attractive background details and natural depth.
 
 Keep the child's face clear, prominent and unobstructed.
-Keep the top alphabet heading and bottom story caption
-inside the image boundaries.
 
-Use attractive flowers, plants and environmental details
-where appropriate without distracting from the main action.
+Make the featured object or animal clearly visible.
+
+Use natural body proportions and realistic hands.
+
+========================================
+BOTTOM STORY SENTENCE
+========================================
+
+Display ONLY this exact sentence:
+
+"${sentence}"
+
+Position the sentence near the BOTTOM CENTRE
+of the image.
+
+Use clean, attractive, medium-large dark-blue typography.
+
+Use plain text directly over the natural background.
+
+Keep the sentence on one line whenever possible.
+If necessary, use two balanced lines without changing
+the exact wording.
+
+Make the sentence clearly readable using
+a subtle natural text shadow if needed.
+
+ABSOLUTELY NO:
+- Banner
+- Caption box
+- Border
+- Frame
+- Background panel
+- Decorative text container
+- Extra heading
+- Repeated alphabet text
+
+Do not include "A is for Apple" or
+"B is for Ball" in the bottom text.
+
+========================================
+OVERALL PAGE COMPOSITION
+========================================
+
+Follow this exact visual hierarchy:
+
+UPPER LEFT:
+Large decorative "Aa", "Bb", "Cc" lettering.
+
+CENTRE:
+Child interacting with the featured object or animal.
+
+BOTTOM:
+Only the exact story sentence in plain text.
+
+The page must look like one seamless,
+full-page professional storybook illustration.
+
+Do not create separate sections or text panels.
+
+Keep all text inside the image boundaries.
+Ensure the story sentence does not overlap
+the child's face or the featured object.
 
 FINAL QUALITY:
+
 Premium children's hardcover storybook appearance.
 Consistent recognizable character identity.
-Beautiful decorative alphabet typography.
-Clear and accurate story caption.
-Professional 3D hybrid illustration quality.
+Modern colourful clothing.
+Beautiful natural backgrounds.
+Expressive and realistic facial details.
+Clean, readable typography.
 
 No watermark, no logo, no unrelated text,
-no extra alphabet letters and no additional labels.
+no extra alphabet letters, no banners,
+no borders, no frames and no text boxes.
 `;
 }
+
 
 
 //
