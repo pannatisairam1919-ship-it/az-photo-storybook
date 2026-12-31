@@ -344,47 +344,121 @@ function ownerJob(job) {
 // IMAGE PROMPT
 // ==========================================
 
+
 function makePrompt(job, index) {
-  const item = alphabet[index];
-  const scene = scenes[index];
-  const style = job.pageStyles[index];
+  const item = alphabet[index];
+  const scene = scenes[index];
+  const style = job.pageStyles[index];
+  const name = job.characterName.trim();
 
-  return `
-Create a beautiful vertical children's storybook illustration.
+  const sentence = item.sentence
+    .replace(/The character/gi, name)
+    .replace(/the character/gi, name);
 
-The character's name is ${job.characterName}.
+  const emotionalDirection = [
+    "Show genuine excitement and delight while discovering the apple.",
+    "Show energetic happiness and playful concentration while playing with the ball.",
+    "Show tenderness and affection with a gentle smile while meeting the cat.",
+    "Show joyful excitement and warmth while making friends with the puppy.",
+    "Show wonder and amazement while gently interacting with the elephant.",
+    "Show fascinated curiosity while observing colourful fish.",
+    "Show surprise and wonder while looking up at the tall giraffe.",
+    "Show pride and happiness while building the little house.",
+    "Show joyful anticipation and delight while enjoying ice cream.",
+    "Show refreshing happiness while drinking fruit juice.",
+    "Show excitement and concentration while flying the kite.",
+    "Show respectful curiosity and wonder while meeting the lion.",
+    "Show playful amusement while watching the monkey.",
+    "Show gentle curiosity while discovering the bird's nest.",
+    "Show cheerful delight while discovering the orange.",
+    "Show friendly excitement while meeting the colourful parrot.",
+    "Show admiration and happiness while visiting the queen.",
+    "Show affection and tenderness while playing with the rabbit.",
+    "Show peaceful happiness while enjoying the sunshine.",
+    "Show adventurous excitement while exploring the train.",
+    "Show playful joy while dancing in the rain.",
+    "Show excitement and confidence during the road trip.",
+    "Show concentration and curiosity while learning the time.",
+    "Show musical excitement while playing the xylophone.",
+    "Show delight and wonder while discovering yellow flowers.",
+    "Show friendly excitement while meeting the zebra."
+  ];
 
-IMPORTANT FACE IDENTITY:
-Use the uploaded original photograph as the face reference.
-Preserve the person's facial identity as closely as possible,
-including face shape, eyes, nose, lips and skin tone.
-Do not intentionally change the person's identity.
-Do not use another generated page as the face reference.
+  return `
+Create ONE premium-quality vertical A-Z children's storybook page.
 
-LETTER: ${item.letter}
-FEATURED WORD: ${item.word}
-STORY: ${item.sentence}
+CHARACTER NAME: ${name}
+
+REFERENCE PHOTO:
+Use the uploaded original photograph as the primary identity reference.
+The child must remain recognizably the same person on every page.
+Preserve facial proportions, eye shape, nose, lips, skin tone,
+hairline and distinctive facial features as closely as possible.
+Never replace the child with a generic character.
+Never use another generated page as the face reference.
+
+ART STYLE:
+Beautiful hybrid children's storybook illustration.
+Preserve the recognizable facial identity from the photograph,
+combined with polished high-end 3D animated movie styling.
+Soft natural skin details, expressive eyes, realistic hair,
+beautiful cinematic lighting, rich colours and premium textures.
+The result must look magical, warm, charming and professionally illustrated.
+
+THIS PAGE:
+Letter: ${item.letter}
+Featured word: ${item.word}
+Story sentence: ${sentence}
+
+SCENE:
+${scene}
+
+CHARACTER ACTION:
+${style.pose}
 
 CLOTHING:
 ${style.outfit}
 Colour combination: ${style.colour}
 
-POSE:
-${style.pose}
+FACIAL EXPRESSION:
+${emotionalDirection[index]}
 
-BACKGROUND:
-${scene}
+The facial expression must clearly match the action and story.
+Use natural body language, believable hand positions and eye direction.
+Avoid repeating the same facial expression or pose across pages.
 
-Create a detailed, colourful, child-friendly environment.
-Make the character naturally interact with the featured object.
-Use attractive lighting, realistic textures and polished 3D
-storybook illustration styling.
+COMPOSITION:
+Create a beautiful full-page portrait illustration.
+Show the child interacting naturally with the featured object or animal.
+Use a visually rich environment with flowers, plants, magical details
+and attractive depth where suitable.
+Keep the child's face clear, prominent and unobstructed.
 
-Vertical portrait composition.
-No watermark, logo, border or written text in the image.
-Do not print the story sentence inside the illustration.
+TEXT MUST BE INSIDE THE IMAGE:
+This requirement is mandatory. Do not omit any text.
+
+At the top, create a beautiful decorative heading containing:
+"${item.letter} is for ${item.word}"
+
+At the bottom, create a clean, elegant storybook caption panel
+containing this exact sentence:
+"${sentence}"
+
+Reproduce the spelling and wording exactly.
+Use large, friendly, highly readable children's book typography.
+Use attractive contrasting colours.
+Do not add extra letters, random words, labels or symbols.
+Keep all text within the image boundaries.
+Do not cover the child's face or the main action with text.
+
+FINAL QUALITY:
+Premium children's hardcover storybook illustration.
+Beautiful composition, expressive storytelling,
+consistent character identity, polished 3D hybrid appearance.
+No watermark, no logo, no unrelated text.
 `;
 }
+
 
 //
 // ==========================================
