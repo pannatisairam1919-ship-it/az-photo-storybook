@@ -18,9 +18,9 @@ const openai = new OpenAI({
   apiKey: process.env.OPENAI_API_KEY
 });
 
-const IMAGE_MODEL = process.env.OPENAI_IMAGE_MODEL || "gpt-image-1";
+const IMAGE_MODEL = process.env.OPENAI_IMAGE_MODEL || "gpt-image-2.6-sunburst";
 const IMAGE_SIZE = "1024x1536";
-const IMAGE_QUALITY = "low";
+const IMAGE_QUALITY = "medium";
 const PREVIEW_COUNT = 3;
 const MAX_UPLOAD_SIZE = 12 * 1024 * 1024;
 const MAX_PAGE_RETRIES = 3;
