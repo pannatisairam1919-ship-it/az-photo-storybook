@@ -344,6 +344,8 @@ function ownerJob(job) {
 // ==========================================
 
 
+
+
 function makePrompt(job, index) {
   const item = alphabet[index];
   const scene = scenes[index];
@@ -351,8 +353,10 @@ function makePrompt(job, index) {
   const name = job.characterName.trim();
 
   const sentence = item.sentence
-    .replace(/The character/gi, name)
-    .replace(/the character/gi, name);
+    .replace(/The character/gi, name);
+
+  const displayLetter =
+    item.letter + item.letter.toLowerCase();
 
   const emotionalDirection = [
     "Show genuine excitement and delight while discovering the apple.",
@@ -384,30 +388,36 @@ function makePrompt(job, index) {
   ];
 
   return `
-Create ONE premium-quality vertical A-Z children's storybook page.
+Create ONE premium-quality vertical A-Z children's
+storybook illustration page.
 
-CHARACTER NAME: ${name}
+CHARACTER NAME:
+${name}
 
-REFERENCE PHOTO:
-Use the uploaded original photograph as the primary identity reference.
-The child must remain recognizably the same person on every page.
-Preserve facial proportions, eye shape, nose, lips, skin tone,
-hairline and distinctive facial features as closely as possible.
-Never replace the child with a generic character.
-Never use another generated page as the face reference.
+REFERENCE PHOTO AND FACE IDENTITY:
+Use the uploaded original photograph as the primary
+identity reference for the child.
+
+Preserve the child's recognizable facial identity,
+including face shape, eyes, nose, lips, skin tone,
+hairline and distinctive facial features.
+
+Keep the face realistic, natural and consistent.
+Do not replace the child with a generic character.
+Do not use another generated page as the face reference.
 
 ART STYLE:
-Beautiful hybrid children's storybook illustration.
-Preserve the recognizable facial identity from the photograph,
-combined with polished high-end 3D animated movie styling.
-Soft natural skin details, expressive eyes, realistic hair,
-beautiful cinematic lighting, rich colours and premium textures.
-The result must look magical, warm, charming and professionally illustrated.
+Premium hybrid 3D children's storybook illustration.
+Beautiful animated movie quality with realistic facial
+details, expressive eyes, natural hair and soft skin texture.
 
-THIS PAGE:
-Letter: ${item.letter}
+Use colourful environments, cinematic lighting,
+rich details and polished professional illustration quality.
+
+PAGE CONTENT:
+Featured alphabet: ${item.letter}
 Featured word: ${item.word}
-Story sentence: ${sentence}
+Decorative alphabet heading: ${displayLetter}
 
 SCENE:
 ${scene}
@@ -419,42 +429,79 @@ CLOTHING:
 ${style.outfit}
 Colour combination: ${style.colour}
 
+Use only the specified outfit.
+Use modern casual western clothing or sportswear.
+Do not add religious clothing or religious headwear.
+Keep the character's head uncovered.
+
 FACIAL EXPRESSION:
 ${emotionalDirection[index]}
 
-The facial expression must clearly match the action and story.
-Use natural body language, believable hand positions and eye direction.
-Avoid repeating the same facial expression or pose across pages.
+Make the facial expression match the action and story.
+Use natural body language, believable hand positions
+and appropriate eye direction.
 
-COMPOSITION:
-Create a beautiful full-page portrait illustration.
-Show the child interacting naturally with the featured object or animal.
-Use a visually rich environment with flowers, plants, magical details
-and attractive depth where suitable.
-Keep the child's face clear, prominent and unobstructed.
+PAGE DESIGN AND TYPOGRAPHY:
 
-TEXT MUST BE INSIDE THE IMAGE:
-This requirement is mandatory. Do not omit any text.
+TOP HEADING:
+Display ONLY these two alphabet characters:
 
-At the top, create a beautiful decorative heading containing:
-"${item.letter} is for ${item.word}"
+"${displayLetter}"
 
-At the bottom, create a clean, elegant storybook caption panel
-containing this exact sentence:
+For example:
+Aa, Bb, Cc, Dd.
+
+Do NOT write:
+"A is for Apple"
+"B is for Ball"
+or any featured word in the top heading.
+
+Make the uppercase and lowercase letters large,
+beautiful, decorative and attractive to children.
+
+Use playful premium 3D typography with:
+- Attractive contrasting colours.
+- Soft shadows and elegant outlines.
+- A beautiful storybook-style decorative banner.
+- Clear separation between uppercase and lowercase letters.
+
+The two letters must be clearly readable.
+
+BOTTOM STORY CAPTION:
+Create a beautiful decorative storybook caption panel
+at the bottom of the illustration.
+
+Display this EXACT sentence:
+
 "${sentence}"
 
-Reproduce the spelling and wording exactly.
-Use large, friendly, highly readable children's book typography.
-Use attractive contrasting colours.
-Do not add extra letters, random words, labels or symbols.
-Keep all text within the image boundaries.
-Do not cover the child's face or the main action with text.
+Preserve the exact spelling, punctuation and wording.
+Do not shorten, rewrite or add words.
+
+Use large, friendly and highly readable typography.
+Make sure the complete sentence fits inside the panel.
+
+COMPOSITION:
+Create a full-page vertical portrait illustration.
+Show the child naturally interacting with the featured
+object or animal.
+
+Keep the child's face clear, prominent and unobstructed.
+Keep the top alphabet heading and bottom story caption
+inside the image boundaries.
+
+Use attractive flowers, plants and environmental details
+where appropriate without distracting from the main action.
 
 FINAL QUALITY:
-Premium children's hardcover storybook illustration.
-Beautiful composition, expressive storytelling,
-consistent character identity, polished 3D hybrid appearance.
-No watermark, no logo, no unrelated text.
+Premium children's hardcover storybook appearance.
+Consistent recognizable character identity.
+Beautiful decorative alphabet typography.
+Clear and accurate story caption.
+Professional 3D hybrid illustration quality.
+
+No watermark, no logo, no unrelated text,
+no extra alphabet letters and no additional labels.
 `;
 }
 
