@@ -453,8 +453,11 @@ Display ONLY "${displayLetter}".
 
 Position the letters in the UPPER-LEFT CORNER.
 
-Use large, bold, elegant dark royal-blue serif typography.
+Use large, bold, elegant serif typography
+in DEEP BURGUNDY colour (#800020).
+
 Make uppercase and lowercase letters clearly readable.
+Keep the lettering attractive, clean and professional.
 
 Place the letters directly over the natural sky
 or background of the illustration.
@@ -486,9 +489,11 @@ Display ONLY this exact sentence:
 
 Position the sentence near the BOTTOM CENTRE.
 
-Use clean, attractive, medium-large dark-blue typography.
+Use clean, attractive, medium-large serif typography
+in CHOCOLATE BROWN colour (#4B3621).
 
 Place plain text directly over the natural background.
+
 Keep it on one line whenever possible.
 If necessary, use two balanced lines.
 
@@ -505,13 +510,14 @@ Do not add any extra text.
 OVERALL PAGE COMPOSITION:
 
 UPPER LEFT:
-Large decorative uppercase and lowercase letters.
+Large decorative uppercase and lowercase letters
+in deep burgundy (#800020).
 
 CENTRE:
 Child interacting with the featured object or animal.
 
 BOTTOM:
-Only the exact story sentence in plain text.
+Only the exact story sentence in chocolate brown (#4B3621).
 
 The page must look like one seamless,
 full-page professional storybook illustration.
@@ -534,7 +540,6 @@ no extra alphabet letters, no banners,
 no borders, no frames and no text boxes.
 `;
 }
-
 
 
 
