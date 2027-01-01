@@ -201,6 +201,7 @@ form?.addEventListener("submit", async event => {
 // CUSTOMER POLLING
 // ==========================================
 
+
 async function pollCustomerJob() {
   if (!currentJobId) return;
 
@@ -212,13 +213,19 @@ async function pollCustomerJob() {
     const pages = (job.pages || []).slice(0, 3);
 
     renderCustomerProgress(job);
+    renderCustomerCovers(job);
     renderCustomerPages(job);
 
-    const finished =
+    const pagesFinished =
       pages.length === 3 &&
-      pages.every(page => ["ready", "failed"].includes(page.status));
+      pages.every(page =>
+        ["ready", "failed"].includes(page.status)
+      );
 
-    if (finished) {
+    const coverFinished =
+      ["ready", "failed"].includes(job.frontCoverStatus);
+
+    if (pagesFinished && coverFinished) {
       stopCustomerPolling();
 
       show($("progressSection"), false);
@@ -231,15 +238,19 @@ async function pollCustomerJob() {
       if (readyCount === 3) {
         setText(
           "resultsMessage",
-          "Wonderful! All three previews are ready. 💜"
+          job.frontCoverStatus === "ready"
+            ? "Wonderful! Your three preview pages and personalised front cover are ready. 💜"
+            : "Your three preview pages are ready, but the front cover needs attention."
         );
+
         show($("orderPanel"), true);
 
       } else if (readyCount > 0) {
         setText(
           "resultsMessage",
-          "Some previews are ready. Please contact us for assistance."
+          "Some preview pages are ready. Please contact us for assistance."
         );
+
         show($("orderPanel"), true);
 
       } else {
@@ -281,6 +292,7 @@ async function pollCustomerJob() {
   }
 }
 
+
 function renderCustomerProgress(job) {
   const pages = (job.pages || []).slice(0, 3);
 
@@ -303,6 +315,94 @@ function renderCustomerProgress(job) {
       ? "All your preview pages are ready!"
       : `Creating illustrations... ${ready} of 3 completed.`
   );
+}
+
+
+function renderCoverCard(title, imageUrl, status, error = null) {
+  const card = document.createElement("article");
+  card.className = "page-card cover-card";
+
+  const heading = document.createElement("h3");
+  heading.textContent = title;
+  card.appendChild(heading);
+
+  const statusText = document.createElement("p");
+  statusText.textContent = `Status: ${status || "pending"}`;
+  card.appendChild(statusText);
+
+  if (status === "ready" && imageUrl) {
+    const imageWrap = document.createElement("div");
+    imageWrap.className = "page-image-wrap";
+
+    const image = document.createElement("img");
+    image.src = imageUrl;
+    image.alt = title;
+    image.loading = "lazy";
+
+    imageWrap.appendChild(image);
+    card.appendChild(imageWrap);
+
+    const download = document.createElement("a");
+    download.className = "page-download";
+    download.href = imageUrl;
+    download.download =
+      `${title.toLowerCase().replaceAll(" ", "-")}.png`;
+    download.textContent = "↓ Download Cover";
+
+    card.appendChild(download);
+
+  } else {
+    const message = document.createElement("p");
+    message.className = "pending-card";
+
+    message.textContent =
+      status === "failed"
+        ? error || "Cover generation failed."
+        : "Creating your cover...";
+
+    card.appendChild(message);
+  }
+
+  return card;
+}
+
+// ==========================================
+// CUSTOMER COVER PREVIEW
+// ==========================================
+
+function renderCustomerCovers(job) {
+  const grid = $("pagesGrid");
+  if (!grid || !grid.parentNode) return;
+
+  let container = $("customerCovers");
+
+  if (!container) {
+    container = document.createElement("div");
+    container.id = "customerCovers";
+    container.className = "pages-grid";
+
+    grid.parentNode.insertBefore(container, grid);
+  }
+
+  container.innerHTML = "";
+
+  const front = renderCoverCard(
+    "Front Cover",
+    job.frontCoverStatus === "ready"
+      ? `/api/storybooks/${encodeURIComponent(currentJobId)}/covers/front`
+      : null,
+    job.frontCoverStatus,
+    job.frontCoverError
+  );
+
+  const back = renderCoverCard(
+    "Back Cover",
+    `/api/storybooks/${encodeURIComponent(currentJobId)}/covers/back`,
+    "ready"
+  );
+
+  container.appendChild(front);
+  container.appendChild(back);
 }
 
 
@@ -499,10 +599,12 @@ async function loadOwnerJob() {
     renderOwnerJob(job);
 
     if (
-      job.stage === "generating_preview" ||
-      job.stage === "generating_remaining"
-    ) {
-      scheduleOwnerPolling();
+  job.stage === "generating_preview" ||
+  job.stage === "generating_remaining" ||
+  job.frontCoverStatus === "pending" ||
+  job.frontCoverStatus === "processing"
+) {
+  scheduleOwnerPolling();
     }
 
   } catch (error) {
@@ -514,12 +616,39 @@ async function loadOwnerJob() {
   }
 }
 
+
 function renderOwnerJob(job) {
   const container = $("ownerPages");
   if (!container) return;
 
   container.innerHTML = "";
 
+  // Cover preview section.
+  const coverSection = document.createElement("div");
+  coverSection.className = "pages-grid";
+
+  const jobId = job.jobId || job.id;
+
+  const frontCover = renderCoverCard(
+    "Front Cover",
+    job.frontCoverStatus === "ready"
+      ? `/api/owner/storybooks/${encodeURIComponent(jobId)}/covers/front`
+      : null,
+    job.frontCoverStatus,
+    job.frontCoverError
+  );
+
+  const backCover = renderCoverCard(
+    "Back Cover",
+    `/api/owner/storybooks/${encodeURIComponent(jobId)}/covers/back`,
+    "ready"
+  );
+
+  coverSection.appendChild(frontCover);
+  coverSection.appendChild(backCover);
+  container.appendChild(coverSection);
+
+  // A-Z page previews.
   (job.pages || []).forEach((page, index) => {
     const card = document.createElement("div");
     card.className = "owner-page-card";
@@ -536,7 +665,7 @@ function renderOwnerJob(job) {
       const image = document.createElement("img");
 
       image.src =
-        `/api/owner/storybooks/${encodeURIComponent(job.jobId || job.id)}/pages/${index}`;
+        `/api/owner/storybooks/${encodeURIComponent(jobId)}/pages/${index}`;
 
       image.alt = `Page ${page.letter}`;
       image.loading = "lazy";
@@ -551,7 +680,7 @@ function renderOwnerJob(job) {
       retryButton.textContent = `Retry ${page.letter}`;
 
       retryButton.addEventListener("click", () => {
-        retryOwnerPage(job.jobId || job.id, index);
+        retryOwnerPage(jobId, index);
       });
 
       card.appendChild(retryButton);
@@ -568,7 +697,7 @@ function renderOwnerJob(job) {
 
   setText(
     "ownerStatus",
-    `${ready} of 26 pages ready. Current stage: ${stage}`
+    `${ready} of 26 pages ready. Front cover: ${job.frontCoverStatus || "unknown"}. Current stage: ${stage}`
   );
 
   const generateButton = $("ownerGenerateBtn");
@@ -578,8 +707,19 @@ function renderOwnerJob(job) {
       !["preview_ready", "preview_failed"].includes(stage);
   }
 
-  show($("ownerDownloads"), ready === 26);
+  const allPagesReady =
+    (job.pages || []).length === 26 &&
+    (job.pages || []).every(page => page.status === "ready");
+
+  const allCoversReady =
+    job.frontCoverStatus === "ready";
+
+  show(
+    $("ownerDownloads"),
+    allPagesReady && allCoversReady
+  );
 }
+
 
 // ==========================================
 // GENERATE D-Z
@@ -648,6 +788,7 @@ async function retryOwnerPage(jobId, index) {
 // OWNER STATUS POLLING
 // ==========================================
 
+
 function scheduleOwnerPolling() {
   stopOwnerPolling();
 
@@ -663,10 +804,15 @@ function scheduleOwnerPolling() {
 
       renderOwnerJob(job);
 
-      if (
+      const pagesProcessing =
         job.stage === "generating_preview" ||
-        job.stage === "generating_remaining"
-      ) {
+        job.stage === "generating_remaining";
+
+      const coverProcessing =
+        job.frontCoverStatus === "pending" ||
+        job.frontCoverStatus === "processing";
+
+      if (pagesProcessing || coverProcessing) {
         ownerPollTimer = setTimeout(poll, 4000);
       }
 
@@ -683,6 +829,7 @@ function scheduleOwnerPolling() {
 
   ownerPollTimer = setTimeout(poll, 3000);
 }
+
 
 // ==========================================
 // OWNER DOWNLOADS
