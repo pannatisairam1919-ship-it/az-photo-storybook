@@ -987,72 +987,66 @@ app.get(
   }
 );
 
+
 // ==========================================
 // OWNER PDF DOWNLOAD
 // ==========================================
 
 app.get(
-  "/api/owner/storybooks/:id/download.pdf",
-  ownerAuth,
-  (req, res) => {
-    const job = getJob(req.params.id);
+  "/api/owner/storybooks/:id/download.pdf",
+  ownerAuth,
+  (req, res) => {
+    const job = getJob(req.params.id);
 
-    if (!job) {
-      return res.status(404).json({
-        error: "Storybook not found."
-      });
-    }
+    if (!job) {
+      return res.status(404).json({
+        error: "Storybook not found."
+      });
+    }
 
-    const pages = job.pages.filter(
-      p => p.status === "ready" && p.image
-    );
+    const pages = job.pages.filter(
+      p => p.status === "ready" && p.image
+    );
 
-    if (!pages.length) {
-      return res.status(400).json({
-        error: "No images available."
-      });
-    }
+    if (!pages.length) {
+      return res.status(400).json({
+        error: "No images available."
+      });
+    }
 
-    res.setHeader("Content-Type", "application/pdf");
-    res.setHeader(
-      "Content-Disposition",
-      `attachment; filename="storybook-${job.id}.pdf"`
-    );
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="storybook-${job.id}.pdf"`
+    );
 
-    const pdf = new PDFDocument({
-  size: [576, 864],
-  margin: 0,
-  autoFirstPage: false
-});
+    const pdf = new PDFDocument({
+      size: [576, 864],
+      margin: 0,
+      autoFirstPage: false
+    });
 
-    pdf.on("error", error => {
-      console.error("PDF error:", error);
-      res.destroy(error);
-    });
+    pdf.on("error", error => {
+      console.error("PDF error:", error);
+      res.destroy(error);
+    });
 
-    pdf.pipe(res);
+    pdf.pipe(res);
 
-   for (const page of pages) {
-  pdf.addPage({
-    size: [576, 864],
-    margin: 0
-  });
+    for (const page of pages) {
+      pdf.addPage({
+        size: [576, 864],
+        margin: 0
+      });
 
-  pdf.image(page.image, 0, 0, {
-    width: 576,
-    height: 864
-  });
-   }
+      pdf.image(page.image, 0, 0, {
+        width: 576,
+        height: 864
+      });
+    }
 
-      pdf.image(page.image, 0, 0, {
-        fit: [595.28, 841.89],
-        align: "center",
-        valign: "center"
-      });
-    }
-
-    pdf.end();
-  }
+    pdf.end();
+  }
 );
 
 // ==========================================
