@@ -741,6 +741,62 @@ the child and character name.
   }
 }
 
+// ==========================================
+// GENERATE COVERS AFTER ALL A-Z PAGES
+// ==========================================
+
+async function generateFinalCovers(job) {
+  const allPagesReady = job.pages.every(
+    page => page.status === "ready" && page.image
+  );
+
+  if (!allPagesReady) {
+    return;
+  }
+
+  if (
+    job.coversGenerating ||
+    job.frontCoverStatus === "ready"
+  ) {
+    return;
+  }
+
+  job.coversGenerating = true;
+  job.frontCoverStatus = "processing";
+  job.frontCoverError = null;
+
+  try {
+    // Load the fixed back cover only at the final stage.
+    const backCoverOriginal = await readFile(BACK_COVER_PATH);
+
+    job.backCover = await sharp(backCoverOriginal)
+      .resize(PRINT_WIDTH, PRINT_HEIGHT, {
+        fit: "fill",
+        kernel: sharp.kernel.lanczos3
+      })
+      .withMetadata({
+        density: PRINT_DPI
+      })
+      .png({
+        compressionLevel: 6
+      })
+      .toBuffer();
+
+    // Generate the personalised front cover.
+    await generateFrontCover(job);
+
+  } catch (error) {
+    console.error("Final cover generation error:", error.message);
+
+    job.frontCoverStatus = "failed";
+    job.frontCoverError =
+      error.message || "Final cover generation failed.";
+
+  } finally {
+    job.coversGenerating = false;
+    job.updatedAt = Date.now();
+  }
+}
 
 // ==========================================
 // GENERATE PAGES SEQUENTIALLY
@@ -799,22 +855,6 @@ app.post(
 
       const id = randomUUID();
 
-      // Load and resize the fixed back cover.
-      const backCoverOriginal = await readFile(BACK_COVER_PATH);
-
-      const backCover = await sharp(backCoverOriginal)
-        .resize(PRINT_WIDTH, PRINT_HEIGHT, {
-          fit: "fill",
-          kernel: sharp.kernel.lanczos3
-        })
-        .withMetadata({
-          density: PRINT_DPI
-        })
-        .png({
-          compressionLevel: 6
-        })
-        .toBuffer();
-
       const job = {
         id,
         characterName,
@@ -822,9 +862,10 @@ app.post(
         photoMimeType: req.file.mimetype,
 
         frontCover: null,
-        frontCoverStatus: "pending",
-        frontCoverError: null,
-        backCover,
+frontCoverStatus: "pending",
+frontCoverError: null,
+backCover: null,
+coversGenerating: false,
 
         pageStyles: createPageStyles(),
 
@@ -848,15 +889,11 @@ updatedAt: Date.now()
 
       jobs.set(id, job);
 
-      // Start front cover generation.
-      generateFrontCover(job).catch(error => {
-        console.error("Front cover process error:", error);
-      });
-
-      // Start A-C generation.
-      generateRange(job, 0, 2).catch(error => {
-        console.error("Preview process error:", error);
-      });
+// Start A-C generation only.
+// Covers will be generated after all A-Z pages are ready.
+generateRange(job, 0, 2).catch(error => {
+  console.error("Preview process error:", error);
+});
 
       res.status(202).json({
         success: true,
@@ -1042,6 +1079,56 @@ app.get(
 );
 
 // ==========================================
+// OWNER FRONT COVER IMAGE
+// ==========================================
+
+app.get(
+  "/api/owner/storybooks/:id/covers/front",
+  ownerAuth,
+  (req, res) => {
+    const job = getJob(req.params.id);
+
+    if (!job) {
+      return res.status(404).json({
+        error: "Storybook not found."
+      });
+    }
+
+    if (!job.frontCover || job.frontCoverStatus !== "ready") {
+      return res.status(404).json({
+        error: "Front cover is not ready."
+      });
+    }
+
+    res.setHeader("Content-Type", "image/png");
+    res.setHeader("Cache-Control", "no-store");
+    res.send(job.frontCover);
+  }
+);
+
+// ==========================================
+// OWNER BACK COVER IMAGE
+// ==========================================
+
+app.get(
+  "/api/owner/storybooks/:id/covers/back",
+  ownerAuth,
+  (req, res) => {
+    const job = getJob(req.params.id);
+
+    if (!job || !job.backCover) {
+      return res.status(404).json({
+        error: "Back cover is not ready."
+      });
+    }
+
+    res.setHeader("Content-Type", "image/png");
+    res.setHeader("Cache-Control", "no-store");
+    res.send(job.backCover);
+  }
+);
+
+// ==========================================
 // OWNER GENERATE REMAINING D-Z
 // ==========================================
 
@@ -1101,7 +1188,10 @@ app.post(
         }
       }
 
-      job.nextBatchStart = end + 1;
+            job.nextBatchStart = end + 1;
+
+      // Generate covers only when all A-Z pages are ready.
+      await generateFinalCovers(job);
 
     } catch (error) {
       console.error("Batch generation error:", error);
@@ -1164,6 +1254,9 @@ app.post(
     });
 
     await generatePage(job, index);
+
+// Generate covers if this retry completed the last missing page.
+await generateFinalCovers(job);
   }
 );
 // ==========================================
