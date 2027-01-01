@@ -623,11 +623,11 @@ function renderOwnerJob(job) {
 
   container.innerHTML = "";
 
+  const jobId = job.jobId || job.id;
+
   // Cover preview section.
   const coverSection = document.createElement("div");
   coverSection.className = "pages-grid";
-
-  const jobId = job.jobId || job.id;
 
   const frontCover = renderCoverCard(
     "Front Cover",
@@ -694,17 +694,27 @@ function renderOwnerJob(job) {
   ).length;
 
   const stage = job.stage || job.status;
+  const nextBatchStart = job.nextBatchStart ?? 3;
+  const batchFinished = nextBatchStart >= 26;
 
   setText(
     "ownerStatus",
-    `${ready} of 26 pages ready. Front cover: ${job.frontCoverStatus || "unknown"}. Current stage: ${stage}`
+    `${ready} of 26 pages ready. ` +
+    `Front cover: ${job.frontCoverStatus || "unknown"}. ` +
+    `Current stage: ${stage}.`
   );
 
   const generateButton = $("ownerGenerateBtn");
 
   if (generateButton) {
+    generateButton.textContent = batchFinished
+      ? "All A-Z Pages Processed"
+      : "Generate Next 4 Pages";
+
     generateButton.disabled =
-      !["preview_ready", "preview_failed"].includes(stage);
+      job.generatingRemaining ||
+      batchFinished ||
+      !["preview_ready", "preview_failed", "partial"].includes(stage);
   }
 
   const allPagesReady =
@@ -720,9 +730,12 @@ function renderOwnerJob(job) {
   );
 }
 
-
 // ==========================================
 // GENERATE D-Z
+// ==========================================
+
+// ==========================================
+// GENERATE NEXT 4 PAGES
 // ==========================================
 
 $("ownerGenerateBtn")?.addEventListener(
@@ -739,27 +752,39 @@ async function generateRemainingPages() {
   }
 
   const button = $("ownerGenerateBtn");
-  if (button) button.disabled = true;
+
+  if (button) {
+    button.disabled = true;
+    button.textContent = "Generating 4 Pages...";
+  }
 
   try {
-    await ownerApi(
+    const result = await ownerApi(
       `/api/owner/storybooks/${encodeURIComponent(jobId)}/generate-remaining`,
       { method: "POST" }
     );
 
-    setMessage("ownerStatus", "Generating remaining pages D-Z...");
+    setMessage(
+      "ownerStatus",
+      result.message || "Generating the next batch..."
+    );
+
     scheduleOwnerPolling();
 
   } catch (error) {
     setMessage(
       "ownerStatus",
-      error.message || "Unable to generate remaining pages.",
+      error.message || "Unable to generate the next batch.",
       true
     );
 
-    if (button) button.disabled = false;
+    if (button) {
+      button.disabled = false;
+      button.textContent = "Generate Next 4 Pages";
+    }
   }
 }
+
 
 // ==========================================
 // RETRY OWNER PAGE
