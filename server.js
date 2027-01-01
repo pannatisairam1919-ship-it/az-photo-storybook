@@ -347,10 +347,17 @@ function publicJob(job) {
 
 
 function ownerJob(job) {
+
+  // Create a private image-access token for this order.
+  if (!job.ownerImageToken) {
+    job.ownerImageToken = randomUUID();
+  }
+
   return {
     id: job.id,
     jobId: job.id,
     orderId: job.id,
+
     characterName: job.characterName,
     status: job.status,
     stage: getStage(job),
@@ -365,13 +372,18 @@ function ownerJob(job) {
       sentence: p.sentence,
       status: p.status,
       error: p.error,
-      retries: p.retries
+      retries: p.retries,
+
+      // Direct image URL for browser preview and download.
+      imageUrl: p.status === "ready" && p.image
+        ? `/api/owner-image/${encodeURIComponent(job.id)}/pages/${p.index}?token=${job.ownerImageToken}`
+        : null
     })),
 
     readyCount: readyCount(job),
-failedCount: failedCount(job),
-nextBatchStart: job.nextBatchStart ?? 3,
-generatingRemaining: job.generatingRemaining
+    failedCount: failedCount(job),
+    nextBatchStart: job.nextBatchStart ?? 3,
+    generatingRemaining: job.generatingRemaining
   };
 }
 
@@ -1039,6 +1051,77 @@ app.get(
 
     res.json(ownerJob(job));
   }
+);
+
+// ==========================================
+// SECURE DIRECT OWNER IMAGE ACCESS
+// ==========================================
+
+app.get(
+  "/api/owner-image/:id/pages/:index",
+  (req, res) => {
+
+    const job = getJob(req.params.id);
+
+    const index = Number(req.params.index);
+
+    const suppliedToken = String(
+      req.query.token || ""
+    );
+
+    if (!job || !job.ownerImageToken) {
+      return res.status(404).send(
+        "Storybook not found."
+      );
+    }
+
+    const expected = Buffer.from(
+      job.ownerImageToken
+    );
+
+    const supplied = Buffer.from(
+      suppliedToken
+    );
+
+    if (
+      expected.length !== supplied.length ||
+      !timingSafeEqual(expected, supplied)
+    ) {
+      return res.status(403).send(
+        "Invalid image access token."
+      );
+    }
+
+    if (
+      !Number.isInteger(index) ||
+      index < 0 ||
+      index >= 26
+    ) {
+      return res.status(400).send(
+        "Invalid page index."
+      );
+    }
+
+    const page = job.pages[index];
+
+    if (!page.image || page.status !== "ready") {
+      return res.status(404).send(
+        "Image is not ready."
+      );
+    }
+
+    res.setHeader(
+      "Content-Type",
+      "image/png"
+    );
+
+    res.setHeader(
+      "Cache-Control",
+      "private, max-age=3600"
+    );
+
+    res.send(page.image);
+  }
 );
 
 // ==========================================
