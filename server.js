@@ -347,8 +347,6 @@ function publicJob(job) {
 
 
 function ownerJob(job) {
-
-  // Create a private image-access token for this order.
   if (!job.ownerImageToken) {
     job.ownerImageToken = randomUUID();
   }
@@ -357,7 +355,6 @@ function ownerJob(job) {
     id: job.id,
     jobId: job.id,
     orderId: job.id,
-
     characterName: job.characterName,
     status: job.status,
     stage: getStage(job),
@@ -374,16 +371,22 @@ function ownerJob(job) {
       error: p.error,
       retries: p.retries,
 
-      // Direct image URL for browser preview and download.
-      imageUrl: p.status === "ready" && p.image
-        ? `/api/owner-image/${encodeURIComponent(job.id)}/pages/${p.index}?token=${job.ownerImageToken}`
-        : null
+      imageUrl:
+        p.status === "ready" && p.image
+          ? `/api/owner-image/${encodeURIComponent(job.id)}/pages/${p.index}?token=${job.ownerImageToken}`
+          : null
     })),
 
     readyCount: readyCount(job),
-    failedCount: failedCount(job),
-    nextBatchStart: job.nextBatchStart ?? 3,
-    generatingRemaining: job.generatingRemaining
+failedCount: failedCount(job),
+
+nextBatchStart: job.nextBatchStart ?? 3,
+generatingRemaining: job.generatingRemaining,
+
+generationBusy: job.generationBusy ?? false,
+pendingBatch: job.pendingBatch ?? null,
+customPendingRelease: job.customPendingRelease ?? [],
+batchError: job.batchError || null
   };
 }
 
@@ -393,16 +396,19 @@ function ownerJob(job) {
 // ==========================================
 
 
-function makePrompt(job, index) {
+function makePrompt(job, index, customSentence = null) {
   const item = alphabet[index];
   const scene = scenes[index];
   const style = job.pageStyles[index];
   const name = job.characterName.trim();
 
   // Remove "A is for Apple." and retain only the story.
-  const sentence = item.sentence
-    .replace(/^[A-Z]\s+is\s+for\s+[^.]+\.\s*/i, "")
-    .replace(/The character/gi, name);
+  const sentenceSource =
+  customSentence || job.pages[index].sentence || item.sentence;
+
+const sentence = sentenceSource
+  .replace(/^[A-Z]\s+is\s+for\s+[^.]+\.\s*/i, "")
+  .replace(/The character/gi, name);
 
   const displayLetter =
     item.letter + item.letter.toLowerCase();
@@ -598,24 +604,30 @@ no borders, no frames and no text boxes.
 // ==========================================
 
 
-async function generatePage(job, index) {
+async function generatePage(job, index, options = {}) {
   const page = job.pages[index];
+
+  const photoBuffer = options.photoBuffer || job.photo;
+  const photoMimeType = options.photoMimeType || job.photoMimeType;
+  const customSentence = options.sentence || null;
 
   page.status = "processing";
   page.error = null;
   job.updatedAt = Date.now();
 
+  let originalImage = null;
+
   try {
     const photoFile = await toFile(
-      job.photo,
-      "original-photo",
-      { type: job.photoMimeType }
+      photoBuffer,
+      "reference-photo",
+      { type: photoMimeType }
     );
 
     const result = await openai.images.edit({
       model: IMAGE_MODEL,
       image: photoFile,
-      prompt: makePrompt(job, index),
+      prompt: makePrompt(job, index, customSentence),
       size: IMAGE_SIZE,
       quality: IMAGE_QUALITY
     });
@@ -626,10 +638,9 @@ async function generatePage(job, index) {
       throw new Error("OpenAI did not return an image.");
     }
 
-    // Convert generated image into 8 x 12 inch print dimensions.
-    const originalImage = Buffer.from(base64, "base64");
+    originalImage = Buffer.from(base64, "base64");
 
-    page.image = await sharp(originalImage)
+    const outputImage = await sharp(originalImage)
       .resize(PRINT_WIDTH, PRINT_HEIGHT, {
         fit: "fill",
         kernel: sharp.kernel.lanczos3
@@ -642,6 +653,11 @@ async function generatePage(job, index) {
       })
       .toBuffer();
 
+    if (customSentence) {
+      page.sentence = customSentence;
+    }
+
+    page.image = outputImage;
     page.status = "ready";
     page.error = null;
 
@@ -653,9 +669,11 @@ async function generatePage(job, index) {
 
     page.status = "failed";
     page.error = error.message || "Image generation failed.";
-  }
 
-  updateStatus(job);
+  } finally {
+    originalImage = null;
+    updateStatus(job);
+  }
 }
 
 
@@ -759,8 +777,8 @@ the child and character name.
 
 async function generateFinalCovers(job) {
   const allPagesReady = job.pages.every(
-    page => page.status === "ready" && page.image
-  );
+  page => page.status === "ready"
+);
 
   if (!allPagesReady) {
     return;
@@ -893,7 +911,13 @@ coversGenerating: false,
         })),
 
         status: "processing",
+
 generatingRemaining: false,
+generationBusy: false,
+
+pendingBatch: null,
+customPendingRelease: [],
+
 nextBatchStart: 3,
 createdAt: Date.now(),
 updatedAt: Date.now()
@@ -1222,6 +1246,110 @@ app.get(
 app.post(
   "/api/owner/storybooks/:id/generate-remaining",
   ownerAuth,
+  (req, res) => {
+    const job = getJob(req.params.id);
+
+    if (!job) {
+      return res.status(404).json({
+        error: "Storybook not found."
+      });
+    }
+
+    if (job.generationBusy) {
+      return res.status(409).json({
+        error: "Another generation task is running."
+      });
+    }
+
+    if (job.pendingBatch) {
+      return res.status(409).json({
+        error: "Download and clear the previous batch first."
+      });
+    }
+
+    if (job.pages.slice(0, 3).some(p => p.status !== "ready")) {
+      return res.status(409).json({
+        error: "A-C preview pages must be ready first."
+      });
+    }
+
+    const start = job.nextBatchStart ?? 3;
+    const end = Math.min(start + 3, 25);
+
+    if (start >= 26) {
+      return res.status(409).json({
+        error: "All alphabet batches have been processed."
+      });
+    }
+
+    job.generationBusy = true;
+    job.generatingRemaining = true;
+
+    res.status(202).json({
+      success: true,
+      message: `Generating ${job.pages[start].letter} to ${job.pages[end].letter}.`
+    });
+
+    (async () => {
+      try {
+        for (let i = start; i <= end; i++) {
+          if (
+            job.pages[i].status !== "ready" ||
+            !job.pages[i].image
+          ) {
+            await generatePage(job, i);
+          }
+        }
+
+        const failed = [];
+
+        for (let i = start; i <= end; i++) {
+          if (
+            job.pages[i].status !== "ready" ||
+            !job.pages[i].image
+          ) {
+            failed.push(job.pages[i].letter);
+          }
+        }
+
+        if (failed.length) {
+          job.batchError =
+            `Generation failed for: ${failed.join(", ")}.`;
+          return;
+        }
+
+        job.pendingBatch = {
+          start,
+          end,
+          letters: job.pages
+            .slice(start, end + 1)
+            .map(p => p.letter)
+        };
+
+        job.batchError = null;
+
+        if (end === 25) {
+          await generateFinalCovers(job);
+        }
+
+      } catch (error) {
+        console.error("Batch generation error:", error);
+        job.batchError =
+          error.message || "Batch generation failed.";
+
+      } finally {
+        job.generationBusy = false;
+        job.generatingRemaining = false;
+        updateStatus(job);
+      }
+    })();
+  }
+);
+
+app.post(
+  "/api/owner/storybooks/:id/generate-selected",
+  ownerAuth,
+  upload.single("photo"),
   async (req, res) => {
     const job = getJob(req.params.id);
 
@@ -1231,58 +1359,186 @@ app.post(
       });
     }
 
-    if (job.generatingRemaining) {
+    if (job.generationBusy) {
       return res.status(409).json({
-        error: "Generation is already running."
+        error: "Another generation task is running."
       });
     }
 
-    if (job.pages.slice(0, 3).some(p => p.status !== "ready")) {
-      return res.status(409).json({
-        error: "Please make sure all preview pages A-C are ready first."
+    let letters;
+    let storyTexts = {};
+
+    try {
+      letters = JSON.parse(req.body.letters || "[]");
+      storyTexts = JSON.parse(req.body.storyTexts || "{}");
+    } catch {
+      return res.status(400).json({
+        error: "Invalid selected letters or story text."
       });
     }
 
-    const BATCH_SIZE = 4;
-    const start = job.nextBatchStart ?? 3;
-
-    if (start >= 26) {
-      return res.status(409).json({
-        error: "All A-Z pages have already been processed."
+    if (
+      !Array.isArray(letters) ||
+      letters.length === 0 ||
+      letters.some(letter =>
+        typeof letter !== "string" ||
+        !/^[A-Z]$/i.test(letter)
+      )
+    ) {
+      return res.status(400).json({
+        error: "Select one or more valid alphabet letters."
       });
     }
 
-    const end = Math.min(start + BATCH_SIZE - 1, 25);
+    letters = [...new Set(
+      letters.map(letter => letter.toUpperCase())
+    )];
 
-    job.generatingRemaining = true;
+    const indexes = letters.map(letter =>
+      alphabet.findIndex(item => item.letter === letter)
+    );
+
+    if (indexes.some(index => index < 0)) {
+      return res.status(400).json({
+        error: "Invalid alphabet selection."
+      });
+    }
+
+    // Don't overwrite an active batch awaiting download.
+    if (job.pendingBatch) {
+      const pendingIndexes = [];
+
+      for (
+        let i = job.pendingBatch.start;
+        i <= job.pendingBatch.end;
+        i++
+      ) {
+        pendingIndexes.push(i);
+      }
+
+      if (indexes.some(index => pendingIndexes.includes(index))) {
+        return res.status(409).json({
+          error: "One or more selected letters belong to the current batch. Download and clear that batch first."
+        });
+      }
+    }
+
+    for (const letter of letters) {
+      const sentence = String(storyTexts[letter] || "").trim();
+
+      if (sentence.length > 500) {
+        return res.status(400).json({
+          error: `Story text for ${letter} is too long. Maximum 500 characters.`
+        });
+      }
+    }
+
+    const photoBuffer = req.file?.buffer || job.photo;
+    const photoMimeType = req.file?.mimetype || job.photoMimeType;
+
+    job.generationBusy = true;
 
     res.status(202).json({
       success: true,
-      jobId: job.id,
-      message: `Generating pages ${job.pages[start].letter} to ${job.pages[end].letter}.`,
-      batchStart: start,
-      batchEnd: end
+      message: `Custom generation started for ${letters.join(", ")}.`,
+      letters
     });
 
     try {
-      for (let i = start; i <= end; i++) {
-        if (job.pages[i].status !== "ready") {
-          await generatePage(job, i);
+      const completed = [];
+
+      for (const index of indexes) {
+        const letter = job.pages[index].letter;
+        const sentence = String(storyTexts[letter] || "").trim();
+
+        await generatePage(job, index, {
+          photoBuffer,
+          photoMimeType,
+          sentence: sentence || null
+        });
+
+        if (
+          job.pages[index].status === "ready" &&
+          job.pages[index].image
+        ) {
+          completed.push(index);
         }
       }
 
-            job.nextBatchStart = end + 1;
+      job.customPendingRelease = [
+        ...new Set([
+          ...(job.customPendingRelease || []),
+          ...completed
+        ])
+      ];
 
-      // Generate covers only when all A-Z pages are ready.
-      await generateFinalCovers(job);
+      // A custom generation does not advance nextBatchStart.
+      updateStatus(job);
 
     } catch (error) {
-      console.error("Batch generation error:", error);
+      console.error("Custom alphabet generation error:", error);
 
     } finally {
-      job.generatingRemaining = false;
-      updateStatus(job);
+      job.generationBusy = false;
+      job.updatedAt = Date.now();
     }
+  }
+);
+
+app.post(
+  "/api/owner/storybooks/:id/clear-selected",
+  ownerAuth,
+  (req, res) => {
+    const job = getJob(req.params.id);
+
+    if (!job) {
+      return res.status(404).json({
+        error: "Storybook not found."
+      });
+    }
+
+    if (job.generationBusy) {
+      return res.status(409).json({
+        error: "Wait until custom generation finishes."
+      });
+    }
+
+    const indexes = req.body.indexes;
+
+    if (!Array.isArray(indexes) || indexes.length === 0) {
+      return res.status(400).json({
+        error: "No custom pages selected for clearing."
+      });
+    }
+
+    const allowed = new Set(job.customPendingRelease || []);
+
+    for (const index of indexes) {
+      if (
+        !Number.isInteger(index) ||
+        !allowed.has(index)
+      ) {
+        return res.status(400).json({
+          error: "Invalid custom page release request."
+        });
+      }
+    }
+
+    for (const index of indexes) {
+      job.pages[index].image = null;
+    }
+
+    job.customPendingRelease =
+      job.customPendingRelease.filter(
+        index => !indexes.includes(index)
+      );
+
+    job.updatedAt = Date.now();
+
+    return res.json({
+      success: true,
+      message: "Custom image Buffers cleared."
+    });
   }
 );
 
@@ -1303,9 +1559,9 @@ app.post(
       });
     }
     
-    if (job.generatingRemaining) {
+    if (job.generationBusy) {
   return res.status(409).json({
-    error: "Please wait until the current batch finishes."
+    error: "Please wait until the current generation finishes."
   });
     }
     
