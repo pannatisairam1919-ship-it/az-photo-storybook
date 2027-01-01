@@ -369,7 +369,9 @@ function ownerJob(job) {
     })),
 
     readyCount: readyCount(job),
-    failedCount: failedCount(job)
+failedCount: failedCount(job),
+nextBatchStart: job.nextBatchStart ?? 3,
+generatingRemaining: job.generatingRemaining
   };
 }
 
@@ -838,9 +840,10 @@ app.post(
         })),
 
         status: "processing",
-        generatingRemaining: false,
-        createdAt: Date.now(),
-        updatedAt: Date.now()
+generatingRemaining: false,
+nextBatchStart: 3,
+createdAt: Date.now(),
+updatedAt: Date.now()
       };
 
       jobs.set(id, job);
@@ -1042,49 +1045,72 @@ app.get(
 // OWNER GENERATE REMAINING D-Z
 // ==========================================
 
+// ==========================================
+// OWNER GENERATE NEXT 4 PAGES
+// ==========================================
+
 app.post(
-  "/api/owner/storybooks/:id/generate-remaining",
-  ownerAuth,
-  async (req, res) => {
-    const job = getJob(req.params.id);
+  "/api/owner/storybooks/:id/generate-remaining",
+  ownerAuth,
+  async (req, res) => {
+    const job = getJob(req.params.id);
 
-    if (!job) {
-      return res.status(404).json({
-        error: "Storybook not found."
-      });
-    }
+    if (!job) {
+      return res.status(404).json({
+        error: "Storybook not found."
+      });
+    }
 
-    if (job.generatingRemaining) {
-      return res.status(409).json({
-        error: "Generation is already running."
-      });
-    }
+    if (job.generatingRemaining) {
+      return res.status(409).json({
+        error: "Generation is already running."
+      });
+    }
 
-    if (job.pages.slice(0, 3).some(p => p.status !== "ready")) {
-      return res.status(409).json({
-        error: "Please make sure all preview pages A-C are ready first."
-      });
-    }
+    if (job.pages.slice(0, 3).some(p => p.status !== "ready")) {
+      return res.status(409).json({
+        error: "Please make sure all preview pages A-C are ready first."
+      });
+    }
 
-    job.generatingRemaining = true;
+    const BATCH_SIZE = 4;
+    const start = job.nextBatchStart ?? 3;
 
-    res.status(202).json({
-      success: true,
-      jobId: job.id,
-      message: "Remaining page generation started."
-    });
+    if (start >= 26) {
+      return res.status(409).json({
+        error: "All A-Z pages have already been processed."
+      });
+    }
 
-    try {
-      for (let i = 3; i < 26; i++) {
-        if (job.pages[i].status !== "ready") {
-          await generatePage(job, i);
-        }
-      }
-    } finally {
-      job.generatingRemaining = false;
-      updateStatus(job);
-    }
-  }
+    const end = Math.min(start + BATCH_SIZE - 1, 25);
+
+    job.generatingRemaining = true;
+
+    res.status(202).json({
+      success: true,
+      jobId: job.id,
+      message: `Generating pages ${job.pages[start].letter} to ${job.pages[end].letter}.`,
+      batchStart: start,
+      batchEnd: end
+    });
+
+    try {
+      for (let i = start; i <= end; i++) {
+        if (job.pages[i].status !== "ready") {
+          await generatePage(job, i);
+        }
+      }
+
+      job.nextBatchStart = end + 1;
+
+    } catch (error) {
+      console.error("Batch generation error:", error);
+
+    } finally {
+      job.generatingRemaining = false;
+      updateStatus(job);
+    }
+  }
 );
 
 // ==========================================
@@ -1103,7 +1129,13 @@ app.post(
         error: "Storybook not found."
       });
     }
-
+    
+    if (job.generatingRemaining) {
+  return res.status(409).json({
+    error: "Please wait until the current batch finishes."
+  });
+    }
+    
     if (!Number.isInteger(index) || index < 0 || index >= 26) {
       return res.status(400).json({
         error: "Invalid page index."
