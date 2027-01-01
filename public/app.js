@@ -213,19 +213,15 @@ async function pollCustomerJob() {
     const pages = (job.pages || []).slice(0, 3);
 
     renderCustomerProgress(job);
-    renderCustomerCovers(job);
-    renderCustomerPages(job);
+renderCustomerPages(job);
 
-    const pagesFinished =
-      pages.length === 3 &&
-      pages.every(page =>
-        ["ready", "failed"].includes(page.status)
-      );
+const pagesFinished =
+  pages.length === 3 &&
+  pages.every(page =>
+    ["ready", "failed"].includes(page.status)
+  );
 
-    const coverFinished =
-      ["ready", "failed"].includes(job.frontCoverStatus);
-
-    if (pagesFinished && coverFinished) {
+if (pagesFinished) {
       stopCustomerPolling();
 
       show($("progressSection"), false);
@@ -236,12 +232,12 @@ async function pollCustomerJob() {
       ).length;
 
       if (readyCount === 3) {
-        setText(
-          "resultsMessage",
-          job.frontCoverStatus === "ready"
-            ? "Wonderful! Your three preview pages and personalised front cover are ready. 💜"
-            : "Your three preview pages are ready, but the front cover needs attention."
-        );
+  setText(
+    "resultsMessage",
+    "Your three preview illustrations are ready! Contact us to order your complete personalised A-Z storybook."
+  );
+
+  show($("orderPanel"), true);
 
         show($("orderPanel"), true);
 
@@ -576,6 +572,27 @@ async function ownerApi(url, options = {}) {
   });
 }
 
+// ==========================================
+// LOAD OWNER IMAGE WITH AUTHENTICATION
+// ==========================================
+
+async function loadOwnerImage(imageUrl, imageElement) {
+  try {
+    const response = await ownerApi(imageUrl);
+    const blob = await response.blob();
+
+    const objectUrl = URL.createObjectURL(blob);
+
+    imageElement.dataset.objectUrl = objectUrl;
+    imageElement.src = objectUrl;
+
+  } catch (error) {
+    console.error("Owner image loading failed:", error);
+
+    imageElement.alt = "Unable to load illustration";
+  }
+}
+
 $("ownerLoadBtn")?.addEventListener("click", loadOwnerJob);
 
 async function loadOwnerJob() {
@@ -617,7 +634,7 @@ async function loadOwnerJob() {
 }
 
 
-function renderOwnerJob(job) {
+async function renderOwnerJob(job) {
   const container = $("ownerPages");
   if (!container) return;
 
@@ -625,30 +642,10 @@ function renderOwnerJob(job) {
 
   const jobId = job.jobId || job.id;
 
-  // Cover preview section.
-  const coverSection = document.createElement("div");
-  coverSection.className = "pages-grid";
+  // ==========================================
+  // A-Z PAGE PREVIEWS
+  // ==========================================
 
-  const frontCover = renderCoverCard(
-    "Front Cover",
-    job.frontCoverStatus === "ready"
-      ? `/api/owner/storybooks/${encodeURIComponent(jobId)}/covers/front`
-      : null,
-    job.frontCoverStatus,
-    job.frontCoverError
-  );
-
-  const backCover = renderCoverCard(
-    "Back Cover",
-    `/api/owner/storybooks/${encodeURIComponent(jobId)}/covers/back`,
-    "ready"
-  );
-
-  coverSection.appendChild(frontCover);
-  coverSection.appendChild(backCover);
-  container.appendChild(coverSection);
-
-  // A-Z page previews.
   (job.pages || []).forEach((page, index) => {
     const card = document.createElement("div");
     card.className = "owner-page-card";
@@ -664,13 +661,60 @@ function renderOwnerJob(job) {
     if (page.status === "ready") {
       const image = document.createElement("img");
 
-      image.src =
-        `/api/owner/storybooks/${encodeURIComponent(jobId)}/pages/${index}`;
-
       image.alt = `Page ${page.letter}`;
       image.loading = "lazy";
 
       card.appendChild(image);
+
+      const imageUrl =
+        `/api/owner/storybooks/${encodeURIComponent(jobId)}/pages/${index}`;
+
+      // Load image using owner authentication.
+      loadOwnerImage(imageUrl, image);
+
+      // Individual illustration download.
+      const downloadButton = document.createElement("button");
+
+      downloadButton.type = "button";
+      downloadButton.textContent = "Download Illustration";
+
+      downloadButton.addEventListener("click", async () => {
+        downloadButton.disabled = true;
+        downloadButton.textContent = "Preparing download...";
+
+        try {
+          const response = await ownerApi(imageUrl);
+          const blob = await response.blob();
+
+          const objectUrl = URL.createObjectURL(blob);
+
+          const link = document.createElement("a");
+          link.href = objectUrl;
+          link.download =
+            `storybook-${page.letter}-${page.word}.png`;
+
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+
+          setTimeout(() => {
+            URL.revokeObjectURL(objectUrl);
+          }, 2000);
+
+        } catch (error) {
+          setMessage(
+            "ownerStatus",
+            error.message || "Illustration download failed.",
+            true
+          );
+
+        } finally {
+          downloadButton.disabled = false;
+          downloadButton.textContent = "Download Illustration";
+        }
+      });
+
+      card.appendChild(downloadButton);
     }
 
     if (page.status === "failed") {
@@ -689,44 +733,113 @@ function renderOwnerJob(job) {
     container.appendChild(card);
   });
 
+  // ==========================================
+  // STATUS
+  // ==========================================
+
   const ready = (job.pages || []).filter(
     page => page.status === "ready"
   ).length;
 
+  const failed = (job.pages || []).filter(
+    page => page.status === "failed"
+  ).length;
+
   const stage = job.stage || job.status;
-  const nextBatchStart = job.nextBatchStart ?? 3;
-  const batchFinished = nextBatchStart >= 26;
 
   setText(
     "ownerStatus",
     `${ready} of 26 pages ready. ` +
-    `Front cover: ${job.frontCoverStatus || "unknown"}. ` +
+    `${failed} failed. ` +
+    `Front cover: ${job.frontCoverStatus || "pending"}. ` +
     `Current stage: ${stage}.`
   );
+
+  // ==========================================
+  // GENERATION BUTTON
+  // ==========================================
 
   const generateButton = $("ownerGenerateBtn");
 
   if (generateButton) {
-    generateButton.textContent = batchFinished
-      ? "All A-Z Pages Processed"
-      : "Generate Next 4 Pages";
+    generateButton.textContent = "Generate Next 4 Pages";
 
     generateButton.disabled =
       job.generatingRemaining ||
-      batchFinished ||
-      !["preview_ready", "preview_failed", "partial"].includes(stage);
+      ready < 3 ||
+      ready === 26;
   }
+
+  // ==========================================
+  // FINAL COVERS
+  // Show only after all A-Z pages and cover
+  // generation are complete.
+  // ==========================================
+
+  const coversReady =
+    ready === 26 &&
+    job.frontCoverStatus === "ready";
+
+  if (coversReady) {
+    const coverSection = document.createElement("div");
+    coverSection.className = "pages-grid";
+
+    // Front cover.
+    const frontCard = document.createElement("div");
+    frontCard.className = "owner-page-card";
+
+    const frontHeading = document.createElement("h3");
+    frontHeading.textContent = "Front Cover";
+    frontCard.appendChild(frontHeading);
+
+    const frontImage = document.createElement("img");
+    frontImage.alt = "Personalised front cover";
+    frontImage.loading = "lazy";
+    frontCard.appendChild(frontImage);
+
+    loadOwnerImage(
+      `/api/owner/storybooks/${encodeURIComponent(jobId)}/covers/front`,
+      frontImage
+    );
+
+    coverSection.appendChild(frontCard);
+
+    // Back cover.
+    const backCard = document.createElement("div");
+    backCard.className = "owner-page-card";
+
+    const backHeading = document.createElement("h3");
+    backHeading.textContent = "Back Cover";
+    backCard.appendChild(backHeading);
+
+    const backImage = document.createElement("img");
+    backImage.alt = "Back cover";
+    backImage.loading = "lazy";
+    backCard.appendChild(backImage);
+
+    loadOwnerImage(
+      `/api/owner/storybooks/${encodeURIComponent(jobId)}/covers/back`,
+      backImage
+    );
+
+    coverSection.appendChild(backCard);
+
+    container.appendChild(coverSection);
+  }
+
+  // ==========================================
+  // COMPLETE BOOK DOWNLOADS
+  // ==========================================
 
   const allPagesReady =
     (job.pages || []).length === 26 &&
-    (job.pages || []).every(page => page.status === "ready");
-
-  const allCoversReady =
-    job.frontCoverStatus === "ready";
+    (job.pages || []).every(
+      page => page.status === "ready"
+    );
 
   show(
     $("ownerDownloads"),
-    allPagesReady && allCoversReady
+    allPagesReady && coversReady
   );
 }
 
