@@ -927,9 +927,17 @@ updatedAt: Date.now()
 
 // Start A-C generation only.
 // Covers will be generated after all A-Z pages are ready.
-generateRange(job, 0, 2).catch(error => {
-  console.error("Preview process error:", error);
-});
+// Lock generation while A-C preview pages are processing.
+job.generationBusy = true;
+
+generateRange(job, 0, 2)
+  .catch(error => {
+    console.error("Preview process error:", error);
+  })
+  .finally(() => {
+    job.generationBusy = false;
+    job.updatedAt = Date.now();
+  });
 
       res.status(202).json({
         success: true,
@@ -1140,9 +1148,9 @@ app.get(
     );
 
     res.setHeader(
-      "Cache-Control",
-      "private, max-age=3600"
-    );
+  "Cache-Control",
+  "no-store"
+);
 
     res.send(page.image);
   }
@@ -1346,6 +1354,74 @@ app.post(
   }
 );
 
+// ==========================================
+// OWNER CLEAR DOWNLOADED BATCH
+// ==========================================
+
+app.post(
+  "/api/owner/storybooks/:id/clear-batch",
+  ownerAuth,
+  (req, res) => {
+    const job = getJob(req.params.id);
+
+    if (!job) {
+      return res.status(404).json({
+        error: "Storybook not found."
+      });
+    }
+
+    if (job.generationBusy) {
+      return res.status(409).json({
+        error: "Wait until the current generation finishes."
+      });
+    }
+
+    const batch = job.pendingBatch;
+
+    if (!batch) {
+      return res.status(409).json({
+        error: "There is no pending batch to clear."
+      });
+    }
+
+    // Verify every image is ready before clearing.
+    for (let i = batch.start; i <= batch.end; i++) {
+      if (
+        job.pages[i].status !== "ready" ||
+        !job.pages[i].image
+      ) {
+        return res.status(409).json({
+          error: `Image ${job.pages[i].letter} is not ready.`
+        });
+      }
+    }
+
+    // Clear A-C preview buffers when confirming the first batch.
+    if (batch.start === 3) {
+      for (let i = 0; i < 3; i++) {
+        job.pages[i].image = null;
+      }
+    }
+
+    // Clear the current batch image buffers.
+    for (let i = batch.start; i <= batch.end; i++) {
+      job.pages[i].image = null;
+    }
+
+    // Move to the next batch.
+    job.nextBatchStart = batch.end + 1;
+    job.pendingBatch = null;
+    job.batchError = null;
+    job.updatedAt = Date.now();
+
+    return res.json({
+      success: true,
+      message: "Batch image Buffers cleared successfully.",
+      nextBatchStart: job.nextBatchStart
+    });
+  }
+);
+
 app.post(
   "/api/owner/storybooks/:id/generate-selected",
   ownerAuth,
@@ -1511,6 +1587,19 @@ app.post(
       });
     }
 
+    // Do not clear images belonging to the current pending batch.
+if (
+  job.pendingBatch &&
+  indexes.some(
+    index =>
+      index >= job.pendingBatch.start &&
+      index <= job.pendingBatch.end
+  )
+) {
+  return res.status(409).json({
+    error: "Clear the pending batch before clearing these custom images."
+  });
+}
     const allowed = new Set(job.customPendingRelease || []);
 
     for (const index of indexes) {
@@ -1570,6 +1659,16 @@ app.post(
         error: "Invalid page index."
       });
     }
+    // Prevent retry while this page belongs to a pending batch.
+if (
+  job.pendingBatch &&
+  index >= job.pendingBatch.start &&
+  index <= job.pendingBatch.end
+) {
+  return res.status(409).json({
+    error: "Download and clear the current batch before retrying this page."
+  });
+}
 
     const page = job.pages[index];
 
@@ -1587,15 +1686,26 @@ app.post(
 
     page.retries++;
 
-    res.status(202).json({
-      success: true,
-      message: `Retry started for ${page.letter}.`
-    });
+job.generationBusy = true;
 
-    await generatePage(job, index);
+res.status(202).json({
+  success: true,
+  message: `Retry started for ${page.letter}.`
+});
 
-// Generate covers if this retry completed the last missing page.
-await generateFinalCovers(job);
+try {
+  await generatePage(job, index);
+
+  // Generate covers if this retry completed the last missing page.
+  await generateFinalCovers(job);
+
+} catch (error) {
+  console.error("Retry generation error:", error);
+
+} finally {
+  job.generationBusy = false;
+  job.updatedAt = Date.now();
+}
   }
 );
 // ==========================================
@@ -1755,6 +1865,7 @@ setInterval(() => {
 
   for (const [id, job] of jobs.entries()) {
     const busy =
+  job.generationBusy ||
   job.generatingRemaining ||
   job.frontCoverStatus === "processing" ||
   job.pages.some(p => p.status === "processing");
