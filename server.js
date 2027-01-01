@@ -3,6 +3,7 @@ import multer from "multer";
 import OpenAI, { toFile } from "openai";
 import archiver from "archiver";
 import PDFDocument from "pdfkit";
+import sharp from "sharp";
 import dotenv from "dotenv";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -21,6 +22,11 @@ const openai = new OpenAI({
 const IMAGE_MODEL = process.env.OPENAI_IMAGE_MODEL || "gpt-image-2.6-sunburst";
 const IMAGE_SIZE = "1024x1536";
 const IMAGE_QUALITY = "medium";
+
+// PRINT SETTINGS - 8 x 12 inches at 300 DPI
+const PRINT_WIDTH = 2400;
+const PRINT_HEIGHT = 3600;
+const PRINT_DPI = 300;
 const PREVIEW_COUNT = 3;
 const MAX_UPLOAD_SIZE = 12 * 1024 * 1024;
 const MAX_PAGE_RETRIES = 3;
@@ -548,50 +554,67 @@ no borders, no frames and no text boxes.
 // GENERATE ONE PAGE
 // ==========================================
 
+
 async function generatePage(job, index) {
-  const page = job.pages[index];
+  const page = job.pages[index];
 
-  page.status = "processing";
-  page.error = null;
-  job.updatedAt = Date.now();
+  page.status = "processing";
+  page.error = null;
+  job.updatedAt = Date.now();
 
-  try {
-    const photoFile = await toFile(
-      job.photo,
-      "original-photo",
-      { type: job.photoMimeType }
-    );
+  try {
+    const photoFile = await toFile(
+      job.photo,
+      "original-photo",
+      { type: job.photoMimeType }
+    );
 
-    const result = await openai.images.edit({
-      model: IMAGE_MODEL,
-      image: photoFile,
-      prompt: makePrompt(job, index),
-      size: IMAGE_SIZE,
-      quality: IMAGE_QUALITY
-    });
+    const result = await openai.images.edit({
+      model: IMAGE_MODEL,
+      image: photoFile,
+      prompt: makePrompt(job, index),
+      size: IMAGE_SIZE,
+      quality: IMAGE_QUALITY
+    });
 
-    const base64 = result.data?.[0]?.b64_json;
+    const base64 = result.data?.[0]?.b64_json;
 
-    if (!base64) {
-      throw new Error("OpenAI did not return an image.");
-    }
+    if (!base64) {
+      throw new Error("OpenAI did not return an image.");
+    }
 
-    page.image = Buffer.from(base64, "base64");
-    page.status = "ready";
-    page.error = null;
+    // Convert generated image into 8 x 12 inch print dimensions.
+    const originalImage = Buffer.from(base64, "base64");
 
-  } catch (error) {
-    console.error(
-      `Image generation failed for ${page.letter}:`,
-      error.message
-    );
+    page.image = await sharp(originalImage)
+      .resize(PRINT_WIDTH, PRINT_HEIGHT, {
+        fit: "fill",
+        kernel: sharp.kernel.lanczos3
+      })
+      .withMetadata({
+        density: PRINT_DPI
+      })
+      .png({
+        compressionLevel: 6
+      })
+      .toBuffer();
 
-    page.status = "failed";
-    page.error = error.message || "Image generation failed.";
-  }
+    page.status = "ready";
+    page.error = null;
 
-  updateStatus(job);
+  } catch (error) {
+    console.error(
+      `Image generation failed for ${page.letter}:`,
+      error.message
+    );
+
+    page.status = "failed";
+    page.error = error.message || "Image generation failed.";
+  }
+
+  updateStatus(job);
 }
+
 
 // ==========================================
 // GENERATE PAGES SEQUENTIALLY
@@ -997,10 +1020,10 @@ app.get(
     );
 
     const pdf = new PDFDocument({
-      size: "A4",
-      margin: 0,
-      autoFirstPage: false
-    });
+  size: [576, 864],
+  margin: 0,
+  autoFirstPage: false
+});
 
     pdf.on("error", error => {
       console.error("PDF error:", error);
@@ -1010,10 +1033,16 @@ app.get(
     pdf.pipe(res);
 
    for (const page of pages) {
-      pdf.addPage({
-        size: "A4",
-        margin: 0
-      });
+  pdf.addPage({
+    size: [576, 864],
+    margin: 0
+  });
+
+  pdf.image(page.image, 0, 0, {
+    width: 576,
+    height: 864
+  });
+   }
 
       pdf.image(page.image, 0, 0, {
         fit: [595.28, 841.89],
