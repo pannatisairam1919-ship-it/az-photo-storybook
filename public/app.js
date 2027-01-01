@@ -9,6 +9,7 @@ let currentJobId = null;
 let ownerToken = "";
 let customerPollTimer = null;
 let ownerPollTimer = null;
+const ownerImageCache = new Map();
 
 const WHATSAPP_NUMBER = "919848244317";
 
@@ -238,8 +239,6 @@ if (pagesFinished) {
   );
 
   show($("orderPanel"), true);
-
-        show($("orderPanel"), true);
 
       } else if (readyCount > 0) {
         setText(
@@ -577,18 +576,24 @@ async function ownerApi(url, options = {}) {
 // ==========================================
 
 async function loadOwnerImage(imageUrl, imageElement) {
+  // Reuse an image already downloaded.
+  const cachedUrl = ownerImageCache.get(imageUrl);
+
+  if (cachedUrl) {
+    imageElement.src = cachedUrl;
+    return;
+  }
+
   try {
     const response = await ownerApi(imageUrl);
     const blob = await response.blob();
-
     const objectUrl = URL.createObjectURL(blob);
 
-    imageElement.dataset.objectUrl = objectUrl;
+    ownerImageCache.set(imageUrl, objectUrl);
     imageElement.src = objectUrl;
 
   } catch (error) {
     console.error("Owner image loading failed:", error);
-
     imageElement.alt = "Unable to load illustration";
   }
 }
