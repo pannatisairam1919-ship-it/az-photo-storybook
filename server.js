@@ -8,6 +8,7 @@ import dotenv from "dotenv";
 import path from "path";
 import { fileURLToPath } from "url";
 import { randomUUID, timingSafeEqual } from "crypto";
+import { readFile } from "fs/promises";
 
 dotenv.config();
 
@@ -22,6 +23,21 @@ const openai = new OpenAI({
 const IMAGE_MODEL = process.env.OPENAI_IMAGE_MODEL || "gpt-image-2.6-sunburst";
 const IMAGE_SIZE = "1024x1536";
 const IMAGE_QUALITY = "medium";
+const COVER_IMAGE_SIZE = "1024x1536";
+const COVER_IMAGE_QUALITY = "medium";
+
+const FRONT_COVER_TEMPLATE = path.join(
+  ROOT,
+  "public",
+  "front-cover-template.png"
+);
+
+const BACK_COVER_PATH = path.join(
+  ROOT,
+  "public",
+  "back-cover.png"
+);
+
 
 // PRINT SETTINGS - 8 x 12 inches at 300 DPI
 const PRINT_WIDTH = 2400;
@@ -302,48 +318,61 @@ function getStage(job) {
   return job.status;
 }
 
+
 function publicJob(job) {
-  return {
-    id: job.id,
-    jobId: job.id,
-    orderId: job.id,
-    characterName: job.characterName,
-    status: job.status,
-    stage: getStage(job),
-    pages: job.pages.slice(0, 3).map(p => ({
-      index: p.index,
-      letter: p.letter,
-      word: p.word,
-      sentence: p.sentence,
-      status: p.status,
-      error: p.error
-    })),
-    readyCount: readyCount(job),
-    failedCount: failedCount(job)
-  };
+  return {
+    id: job.id,
+    jobId: job.id,
+    orderId: job.id,
+    characterName: job.characterName,
+    status: job.status,
+    stage: getStage(job),
+
+    frontCoverStatus: job.frontCoverStatus,
+    frontCoverError: job.frontCoverError,
+
+    pages: job.pages.slice(0, 3).map(p => ({
+      index: p.index,
+      letter: p.letter,
+      word: p.word,
+      sentence: p.sentence,
+      status: p.status,
+      error: p.error
+    })),
+
+    readyCount: readyCount(job),
+    failedCount: failedCount(job)
+  };
 }
 
+
 function ownerJob(job) {
-  return {
-    id: job.id,
-    jobId: job.id,
-    orderId: job.id,
-    characterName: job.characterName,
-    status: job.status,
-    stage: getStage(job),
-    pages: job.pages.map(p => ({
-      index: p.index,
-      letter: p.letter,
-      word: p.word,
-      sentence: p.sentence,
-      status: p.status,
-      error: p.error,
-      retries: p.retries
-    })),
-    readyCount: readyCount(job),
-    failedCount: failedCount(job)
-  };
+  return {
+    id: job.id,
+    jobId: job.id,
+    orderId: job.id,
+    characterName: job.characterName,
+    status: job.status,
+    stage: getStage(job),
+
+    frontCoverStatus: job.frontCoverStatus,
+    frontCoverError: job.frontCoverError,
+
+    pages: job.pages.map(p => ({
+      index: p.index,
+      letter: p.letter,
+      word: p.word,
+      sentence: p.sentence,
+      status: p.status,
+      error: p.error,
+      retries: p.retries
+    })),
+
+    readyCount: readyCount(job),
+    failedCount: failedCount(job)
+  };
 }
+
 
 // ==========================================
 // IMAGE PROMPT
@@ -616,6 +645,101 @@ async function generatePage(job, index) {
 }
 
 
+async function generateFrontCover(job) {
+  job.frontCoverStatus = "processing";
+  job.frontCoverError = null;
+  job.updatedAt = Date.now();
+
+  try {
+    const templateBuffer = await readFile(FRONT_COVER_TEMPLATE);
+
+    const templateFile = await toFile(
+      templateBuffer,
+      "front-cover-template.png",
+      { type: "image/png" }
+    );
+
+    const customerPhoto = await toFile(
+      job.photo,
+      "customer-photo",
+      { type: job.photoMimeType }
+    );
+
+    const prompt = `
+Edit the first image, using the second image as the
+customer's face identity reference.
+
+Character name: ${job.characterName.trim()}
+
+Replace the child in the centre with the child from
+the customer photo. Preserve recognisable facial
+identity, face shape, eyes, nose, lips and skin tone.
+
+Replace Yakshu in the title with:
+${job.characterName.trim()}
+
+Preserve the original cover design:
+magical rainbow, castle, garden, tree, lantern,
+waterfall, stone bridge, A B C letters on the left,
+X Y Z letters on the right, glowing book, burgundy
+outfit, title style and subtitle.
+
+Keep the child's central position and overall layout.
+
+Do not redesign the background.
+Do not add animals, characters or extra text.
+Do not add a watermark.
+
+Make the result as close as possible to the
+original cover template, personalising only
+the child and character name.
+`;
+
+    const result = await openai.images.edit({
+      model: IMAGE_MODEL,
+      image: [templateFile, customerPhoto],
+      prompt,
+      size: COVER_IMAGE_SIZE,
+      quality: COVER_IMAGE_QUALITY
+    });
+
+    const base64 = result.data?.[0]?.b64_json;
+
+    if (!base64) {
+      throw new Error("OpenAI did not return the front cover.");
+    }
+
+    const originalImage = Buffer.from(base64, "base64");
+
+    job.frontCover = await sharp(originalImage)
+      .resize(PRINT_WIDTH, PRINT_HEIGHT, {
+        fit: "fill",
+        kernel: sharp.kernel.lanczos3
+      })
+      .withMetadata({
+        density: PRINT_DPI
+      })
+      .png({
+        compressionLevel: 6
+      })
+      .toBuffer();
+
+    job.frontCoverStatus = "ready";
+    job.frontCoverError = null;
+
+  } catch (error) {
+    console.error("Front cover error:", error.message);
+
+    job.frontCoverStatus = "failed";
+    job.frontCoverError =
+      error.message || "Front cover generation failed.";
+
+  } finally {
+    job.updatedAt = Date.now();
+  }
+}
+
+
 // ==========================================
 // GENERATE PAGES SEQUENTIALLY
 // ==========================================
@@ -643,83 +767,114 @@ app.get("/api/health", (req, res) => {
 // CREATE STORYBOOK
 // ==========================================
 
+
 app.post(
-  "/api/storybooks",
-  upload.single("photo"),
-  async (req, res) => {
-    try {
-      if (!process.env.OPENAI_API_KEY) {
-        return res.status(500).json({
-          error: "OPENAI_API_KEY is missing in Render."
-        });
-      }
+  "/api/storybooks",
+  upload.single("photo"),
+  async (req, res) => {
+    try {
+      if (!process.env.OPENAI_API_KEY) {
+        return res.status(500).json({
+          error: "OPENAI_API_KEY is missing in Render."
+        });
+      }
 
-      if (!req.file) {
-        return res.status(400).json({
-          error: "Please upload a photo."
-        });
-      }
+      if (!req.file) {
+        return res.status(400).json({
+          error: "Please upload a photo."
+        });
+      }
 
-      const characterName = String(
-        req.body.characterName || ""
-      ).trim();
+      const characterName = String(
+        req.body.characterName || ""
+      ).trim();
 
-      if (!characterName) {
-        return res.status(400).json({
-          error: "Please enter the character name."
-        });
-      }
+      if (!characterName) {
+        return res.status(400).json({
+          error: "Please enter the character name."
+        });
+      }
 
-      const id = randomUUID();
+      const id = randomUUID();
 
-      const job = {
-        id,
-        characterName,
-        photo: req.file.buffer,
-        photoMimeType: req.file.mimetype,
-        pageStyles: createPageStyles(),
-        pages: alphabet.map((item, index) => ({
-          index,
-          letter: item.letter,
-          word: item.word,
-          sentence: item.sentence,
-          status: "pending",
-          image: null,
-          error: null,
-          retries: 0
-        })),
-        status: "processing",
-        generatingRemaining: false,
-        createdAt: Date.now(),
-        updatedAt: Date.now()
-      };
+      // Load and resize the fixed back cover.
+      const backCoverOriginal = await readFile(BACK_COVER_PATH);
 
-      jobs.set(id, job);
+      const backCover = await sharp(backCoverOriginal)
+        .resize(PRINT_WIDTH, PRINT_HEIGHT, {
+          fit: "fill",
+          kernel: sharp.kernel.lanczos3
+        })
+        .withMetadata({
+          density: PRINT_DPI
+        })
+        .png({
+          compressionLevel: 6
+        })
+        .toBuffer();
 
-      // Start A-C generation in the background.
-      generateRange(job, 0, 2).catch(error => {
-        console.error("Preview process error:", error);
-      });
+      const job = {
+        id,
+        characterName,
+        photo: req.file.buffer,
+        photoMimeType: req.file.mimetype,
 
-      res.status(202).json({
-        success: true,
-        id,
-        jobId: id,
-        orderId: id,
-        characterName,
-        status: "processing",
-        stage: "generating_preview"
-      });
+        frontCover: null,
+        frontCoverStatus: "pending",
+        frontCoverError: null,
+        backCover,
 
-    } catch (error) {
-      console.error("Create storybook error:", error);
+        pageStyles: createPageStyles(),
 
-      res.status(500).json({
-        error: error.message || "Unable to create storybook."
-      });
-    }
-  }
+        pages: alphabet.map((item, index) => ({
+          index,
+          letter: item.letter,
+          word: item.word,
+          sentence: item.sentence,
+          status: "pending",
+          image: null,
+          error: null,
+          retries: 0
+        })),
+
+        status: "processing",
+        generatingRemaining: false,
+        createdAt: Date.now(),
+        updatedAt: Date.now()
+      };
+
+      jobs.set(id, job);
+
+      // Start front cover generation.
+      generateFrontCover(job).catch(error => {
+        console.error("Front cover process error:", error);
+      });
+
+      // Start A-C generation.
+      generateRange(job, 0, 2).catch(error => {
+        console.error("Preview process error:", error);
+      });
+
+      res.status(202).json({
+        success: true,
+        id,
+        jobId: id,
+        orderId: id,
+        characterName,
+        status: "processing",
+        stage: "generating_preview"
+      });
+
+    } catch (error) {
+      console.error("Create storybook error:", error);
+
+      res.status(500).json({
+        error: error.message || "Unable to create storybook."
+      });
+    }
+  }
 );
+
 
 // ==========================================
 // CUSTOMER STATUS
@@ -769,6 +924,51 @@ app.get("/api/storybooks/:id/pages/:index", (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   res.send(page.image);
 });
+
+
+// ==========================================
+// CUSTOMER FRONT COVER
+// ==========================================
+
+app.get("/api/storybooks/:id/covers/front", (req, res) => {
+  const job = getJob(req.params.id);
+
+  if (!job) {
+    return res.status(404).json({
+      error: "Storybook not found."
+    });
+  }
+
+  if (!job.frontCover || job.frontCoverStatus !== "ready") {
+    return res.status(202).json({
+      status: job.frontCoverStatus,
+      error: job.frontCoverError
+    });
+  }
+
+  res.setHeader("Content-Type", "image/png");
+  res.setHeader("Cache-Control", "no-store");
+  res.send(job.frontCover);
+});
+
+// ==========================================
+// CUSTOMER BACK COVER
+// ==========================================
+
+app.get("/api/storybooks/:id/covers/back", (req, res) => {
+  const job = getJob(req.params.id);
+
+  if (!job || !job.backCover) {
+    return res.status(404).json({
+      error: "Back cover not available."
+    });
+  }
+
+  res.setHeader("Content-Type", "image/png");
+  res.setHeader("Cache-Control", "no-store");
+  res.send(job.backCover);
+});
+
 
 // ==========================================
 // OWNER LOGIN CHECK
@@ -938,59 +1138,77 @@ app.post(
 // OWNER ZIP DOWNLOAD
 // ==========================================
 
+
 app.get(
-  "/api/owner/storybooks/:id/download.zip",
-  ownerAuth,
-  (req, res) => {
-    const job = getJob(req.params.id);
+  "/api/owner/storybooks/:id/download.zip",
+  ownerAuth,
+  (req, res) => {
+    const job = getJob(req.params.id);
 
-    if (!job) {
-      return res.status(404).json({
-        error: "Storybook not found."
-      });
-    }
+    if (!job) {
+      return res.status(404).json({
+        error: "Storybook not found."
+      });
+    }
 
-    const pages = job.pages.filter(
-      p => p.status === "ready" && p.image
-    );
+    const allPagesReady = job.pages.every(
+      p => p.status === "ready" && p.image
+    );
 
-    if (!pages.length) {
-      return res.status(400).json({
-        error: "No images available."
-      });
-    }
+    if (
+      job.frontCoverStatus !== "ready" ||
+      !job.frontCover ||
+      !job.backCover ||
+      !allPagesReady
+    ) {
+      return res.status(409).json({
+        error: "Front cover and all A-Z pages must be ready."
+      });
+    }
 
-    res.setHeader("Content-Type", "application/zip");
-    res.setHeader(
-      "Content-Disposition",
-      `attachment; filename="storybook-${job.id}.zip"`
-    );
+    res.setHeader("Content-Type", "application/zip");
 
-    const archive = archiver("zip", {
-      zlib: { level: 9 }
-    });
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="storybook-${job.id}.zip"`
+    );
 
-    archive.on("error", error => {
-      console.error("ZIP error:", error);
-      res.destroy(error);
-    });
+    const archive = archiver("zip", {
+      zlib: { level: 6 }
+    });
 
-    archive.pipe(res);
+    archive.on("error", error => {
+      console.error("ZIP error:", error);
+      res.destroy(error);
+    });
 
-    for (const page of pages) {
-      archive.append(page.image, {
-        name: `${page.letter}-${page.word}.png`
-      });
-    }
+    archive.pipe(res);
 
-    archive.finalize();
-  }
+    archive.append(job.frontCover, {
+      name: "00-Front-Cover.png"
+    });
+
+    for (const page of [...job.pages].sort(
+      (a, b) => a.index - b.index
+    )) {
+      archive.append(page.image, {
+        name: `${String(page.index + 1).padStart(2, "0")}-${page.letter}-${page.word}.png`
+      });
+    }
+
+    archive.append(job.backCover, {
+      name: "27-Back-Cover.png"
+    });
+
+    archive.finalize();
+  }
 );
 
 
 // ==========================================
 // OWNER PDF DOWNLOAD
 // ==========================================
+
 
 app.get(
   "/api/owner/storybooks/:id/download.pdf",
@@ -1004,17 +1222,23 @@ app.get(
       });
     }
 
-    const pages = job.pages.filter(
+    const allPagesReady = job.pages.every(
       p => p.status === "ready" && p.image
     );
 
-    if (!pages.length) {
-      return res.status(400).json({
-        error: "No images available."
+    if (
+      job.frontCoverStatus !== "ready" ||
+      !job.frontCover ||
+      !job.backCover ||
+      !allPagesReady
+    ) {
+      return res.status(409).json({
+        error: "Front cover and all A-Z pages must be ready."
       });
     }
 
     res.setHeader("Content-Type", "application/pdf");
+
     res.setHeader(
       "Content-Disposition",
       `attachment; filename="storybook-${job.id}.pdf"`
@@ -1033,13 +1257,21 @@ app.get(
 
     pdf.pipe(res);
 
-    for (const page of pages) {
+    const images = [
+      job.frontCover,
+      ...[...job.pages]
+        .sort((a, b) => a.index - b.index)
+        .map(page => page.image),
+      job.backCover
+    ];
+
+    for (const image of images) {
       pdf.addPage({
         size: [576, 864],
         margin: 0
       });
 
-      pdf.image(page.image, 0, 0, {
+      pdf.image(image, 0, 0, {
         width: 576,
         height: 864
       });
@@ -1048,6 +1280,7 @@ app.get(
     pdf.end();
   }
 );
+
 
 // ==========================================
 // EXPIRE OLD JOBS
@@ -1058,8 +1291,9 @@ setInterval(() => {
 
   for (const [id, job] of jobs.entries()) {
     const busy =
-      job.generatingRemaining ||
-      job.pages.some(p => p.status === "processing");
+  job.generatingRemaining ||
+  job.frontCoverStatus === "processing" ||
+  job.pages.some(p => p.status === "processing");
 
     if (!busy && now - job.updatedAt > JOB_EXPIRY) {
       jobs.delete(id);
