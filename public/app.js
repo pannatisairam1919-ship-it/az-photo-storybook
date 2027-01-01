@@ -664,62 +664,49 @@ async function renderOwnerJob(job) {
     card.appendChild(status);
 
     if (page.status === "ready") {
-      const image = document.createElement("img");
 
-      image.alt = `Page ${page.letter}`;
-      image.loading = "lazy";
+  // ==========================================
+  // DIRECT IMAGE PREVIEW
+  // ==========================================
 
-      card.appendChild(image);
+  const image = document.createElement("img");
 
-      const imageUrl =
-        `/api/owner/storybooks/${encodeURIComponent(jobId)}/pages/${index}`;
+  image.alt = `Page ${page.letter}`;
+  image.loading = "lazy";
 
-      // Load image using owner authentication.
-      loadOwnerImage(imageUrl, image);
+  // Use secure direct image URL from server.
+  const imageUrl = page.imageUrl;
 
-      // Individual illustration download.
-      const downloadButton = document.createElement("button");
+  if (imageUrl) {
+    image.src = imageUrl;
+  } else {
+    image.alt = `Image URL unavailable for page ${page.letter}`;
+  }
 
-      downloadButton.type = "button";
-      downloadButton.textContent = "Download Illustration";
+  card.appendChild(image);
 
-      downloadButton.addEventListener("click", async () => {
-        downloadButton.disabled = true;
-        downloadButton.textContent = "Preparing download...";
 
-        try {
-          const response = await ownerApi(imageUrl);
-          const blob = await response.blob();
+  // ==========================================
+  // DIRECT IMAGE DOWNLOAD
+  // ==========================================
 
-          const objectUrl = URL.createObjectURL(blob);
+  if (imageUrl) {
 
-          const link = document.createElement("a");
-          link.href = objectUrl;
-          link.download =
-            `storybook-${page.letter}-${page.word}.png`;
+    const downloadButton =
+      document.createElement("a");
 
-          document.body.appendChild(link);
-          link.click();
-          link.remove();
+    downloadButton.className = "page-download";
 
-          setTimeout(() => {
-            URL.revokeObjectURL(objectUrl);
-          }, 2000);
+    downloadButton.href = imageUrl;
 
-        } catch (error) {
-          setMessage(
-            "ownerStatus",
-            error.message || "Illustration download failed.",
-            true
-          );
+    downloadButton.download =
+      `storybook-${page.letter}-${page.word}.png`;
 
-        } finally {
-          downloadButton.disabled = false;
-          downloadButton.textContent = "Download Illustration";
-        }
-      });
+    downloadButton.textContent =
+      "↓ Download Illustration";
 
-      card.appendChild(downloadButton);
+    card.appendChild(downloadButton);
+  }
     }
 
     if (page.status === "failed") {
