@@ -1114,3 +1114,408 @@ $("ownerLogoutBtn")?.addEventListener("click", () => {
 });
 
 show($("ownerPanel"), false);
+
+// ==========================================
+// INDEPENDENT OWNER CUSTOM LETTER GENERATOR
+// ==========================================
+
+let ownerCustomJobId = null;
+let ownerCustomPollTimer = null;
+let ownerCustomPages = [];
+
+
+// Create A-Z checkboxes.
+const customLetterContainer = $("ownerCustomLetters");
+
+if (customLetterContainer) {
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").forEach(letter => {
+    const label = document.createElement("label");
+
+    label.style.cssText =
+      "display:flex;align-items:center;justify-content:center;" +
+      "gap:4px;margin:0;padding:9px 3px;" +
+      "border:1px solid #ded8e9;border-radius:9px;" +
+      "background:#fcfaff;";
+
+    const checkbox = document.createElement("input");
+
+    checkbox.type = "checkbox";
+    checkbox.value = letter;
+    checkbox.name = "customLetter";
+
+    label.appendChild(checkbox);
+    label.appendChild(document.createTextNode(letter));
+
+    customLetterContainer.appendChild(label);
+  });
+}
+
+
+// Stop custom job polling.
+function stopOwnerCustomPolling() {
+  if (ownerCustomPollTimer) {
+    clearTimeout(ownerCustomPollTimer);
+  }
+
+  ownerCustomPollTimer = null;
+}
+
+
+// Render generated custom illustrations.
+function renderOwnerCustomPages(pages) {
+  const container = $("ownerCustomResults");
+
+  if (!container) return;
+
+  container.innerHTML = "";
+
+  let hasDownloadableImages = false;
+
+  pages.forEach(page => {
+    const card = document.createElement("div");
+    card.className = "owner-page-card";
+
+    const heading = document.createElement("h3");
+    heading.textContent = `${page.letter} - ${page.word}`;
+    card.appendChild(heading);
+
+    const status = document.createElement("p");
+    status.textContent = `Status: ${page.status}`;
+    card.appendChild(status);
+
+    if (page.status === "ready" && page.imageAvailable) {
+      hasDownloadableImages = true;
+
+      const image = document.createElement("img");
+      image.alt = `Custom ${page.letter} illustration`;
+      image.loading = "lazy";
+
+      card.appendChild(image);
+
+      const imageUrl =
+        `/api/owner/custom-letters/${encodeURIComponent(ownerCustomJobId)}` +
+        `/pages/${page.index}`;
+
+      // Load the authenticated image as a blob.
+      ownerApi(imageUrl)
+        .then(response => response.blob())
+        .then(blob => {
+          image.src = URL.createObjectURL(blob);
+        })
+        .catch(error => {
+          image.alt = error.message || "Image loading failed.";
+        });
+
+      const downloadButton = document.createElement("button");
+
+      downloadButton.type = "button";
+      downloadButton.textContent = "Download Illustration";
+
+      downloadButton.addEventListener("click", async () => {
+        try {
+          downloadButton.disabled = true;
+          downloadButton.textContent = "Preparing download...";
+
+          const response = await ownerApi(imageUrl);
+          const blob = await response.blob();
+          const objectUrl = URL.createObjectURL(blob);
+
+          const link = document.createElement("a");
+          link.href = objectUrl;
+          link.download =
+            `custom-${page.letter}-${page.word}.png`;
+
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+
+          setTimeout(() => URL.revokeObjectURL(objectUrl), 3000);
+
+          downloadButton.textContent = "Download Again";
+
+        } catch (error) {
+          setMessage(
+            "ownerCustomStatus",
+            error.message || "Download failed.",
+            true
+          );
+
+          downloadButton.textContent = "Download Illustration";
+
+        } finally {
+          downloadButton.disabled = false;
+        }
+      });
+
+      card.appendChild(downloadButton);
+
+    } else if (page.status === "failed") {
+      const error = document.createElement("p");
+      error.className = "error-text";
+      error.textContent = page.error || "Generation failed.";
+      card.appendChild(error);
+
+    } else if (page.imageAvailable === false && page.status === "ready") {
+      const cleared = document.createElement("p");
+      cleared.textContent = "Image buffer cleared.";
+      card.appendChild(cleared);
+    }
+
+    container.appendChild(card);
+  });
+
+  show(
+    $("ownerCustomClearBtn"),
+    hasDownloadableImages
+  );
+}
+
+
+// Fetch custom generation status.
+async function pollOwnerCustomJob() {
+  if (!ownerCustomJobId || !ownerToken) return;
+
+  try {
+    const job = await ownerApi(
+      `/api/owner/custom-letters/${encodeURIComponent(ownerCustomJobId)}`
+    );
+
+    ownerCustomPages = job.pages || [];
+
+    renderOwnerCustomPages(ownerCustomPages);
+
+    if (job.generationBusy) {
+      setMessage(
+        "ownerCustomStatus",
+        "Generating your selected alphabet illustrations..."
+      );
+
+      ownerCustomPollTimer =
+        setTimeout(pollOwnerCustomJob, 3000);
+
+      return;
+    }
+
+    stopOwnerCustomPolling();
+
+    const ready = ownerCustomPages.filter(
+      page => page.status === "ready" && page.imageAvailable
+    ).length;
+
+    const failed = ownerCustomPages.filter(
+      page => page.status === "failed"
+    ).length;
+
+    setMessage(
+      "ownerCustomStatus",
+      `Generation finished. ${ready} illustrations ready, ${failed} failed.`
+    );
+
+    const button = $("ownerCustomGenerateBtn");
+
+    if (button) {
+      button.disabled = false;
+      button.textContent = "Generate Selected Illustrations";
+    }
+
+  } catch (error) {
+    stopOwnerCustomPolling();
+
+    setMessage(
+      "ownerCustomStatus",
+      error.message || "Unable to check custom generation status.",
+      true
+    );
+
+    const button = $("ownerCustomGenerateBtn");
+
+    if (button) button.disabled = false;
+  }
+}
+
+
+// Start independent custom generation.
+$("ownerCustomForm")?.addEventListener(
+  "submit",
+  async event => {
+    event.preventDefault();
+
+    stopOwnerCustomPolling();
+
+    const name = $("ownerCustomName")?.value.trim();
+    const photo = $("ownerCustomPhoto")?.files?.[0];
+
+    const selectedLetters = Array.from(
+      document.querySelectorAll(
+        'input[name="customLetter"]:checked'
+      )
+    ).map(input => input.value);
+
+    if (!name) {
+      setMessage(
+        "ownerCustomStatus",
+        "Enter the character name.",
+        true
+      );
+      return;
+    }
+
+    if (!photo) {
+      setMessage(
+        "ownerCustomStatus",
+        "Upload a reference photo.",
+        true
+      );
+      return;
+    }
+
+    if (
+      !["image/jpeg", "image/png", "image/webp"].includes(photo.type)
+    ) {
+      setMessage(
+        "ownerCustomStatus",
+        "Upload a JPG, PNG or WebP photo.",
+        true
+      );
+      return;
+    }
+
+    if (photo.size > 12 * 1024 * 1024) {
+      setMessage(
+        "ownerCustomStatus",
+        "Photo size must be below 12 MB.",
+        true
+      );
+      return;
+    }
+
+    if (selectedLetters.length === 0) {
+      setMessage(
+        "ownerCustomStatus",
+        "Select at least one alphabet letter.",
+        true
+      );
+      return;
+    }
+
+    const formData = new FormData();
+
+    formData.append("photo", photo);
+    formData.append("characterName", name);
+    formData.append("letters", JSON.stringify(selectedLetters));
+
+    const button = $("ownerCustomGenerateBtn");
+
+    if (button) {
+      button.disabled = true;
+      button.textContent = "Starting generation...";
+    }
+
+    ownerCustomJobId = null;
+    ownerCustomPages = [];
+
+    if ($("ownerCustomResults")) {
+      $("ownerCustomResults").innerHTML = "";
+    }
+
+    show($("ownerCustomClearBtn"), false);
+
+    try {
+      const result = await ownerApi(
+        "/api/owner/custom-letters",
+        {
+          method: "POST",
+          body: formData
+        }
+      );
+
+      ownerCustomJobId = result.jobId;
+
+      setMessage(
+        "ownerCustomStatus",
+        result.message || "Custom generation started."
+      );
+
+      ownerCustomPollTimer =
+        setTimeout(pollOwnerCustomJob, 2000);
+
+    } catch (error) {
+      setMessage(
+        "ownerCustomStatus",
+        error.message || "Unable to start custom generation.",
+        true
+      );
+
+      if (button) {
+        button.disabled = false;
+        button.textContent = "Generate Selected Illustrations";
+      }
+    }
+  }
+);
+
+
+// Clear downloaded custom image buffers.
+$("ownerCustomClearBtn")?.addEventListener(
+  "click",
+  async () => {
+    if (!ownerCustomJobId) return;
+
+    const indexes = ownerCustomPages
+      .filter(page =>
+        page.status === "ready" && page.imageAvailable
+      )
+      .map(page => page.index);
+
+    if (indexes.length === 0) {
+      setMessage(
+        "ownerCustomStatus",
+        "There are no image buffers to clear.",
+        true
+      );
+      return;
+    }
+
+    const confirmed = window.confirm(
+      "Have you downloaded all the required illustrations? " +
+      "The server will permanently clear these image buffers."
+    );
+
+    if (!confirmed) return;
+
+    const button = $("ownerCustomClearBtn");
+
+    if (button) button.disabled = true;
+
+    try {
+      const result = await ownerApi(
+        `/api/owner/custom-letters/${encodeURIComponent(ownerCustomJobId)}/clear`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({ indexes })
+        }
+      );
+
+      setMessage(
+        "ownerCustomStatus",
+        result.message || "Image buffers cleared."
+      );
+
+      await pollOwnerCustomJob();
+
+    } catch (error) {
+      setMessage(
+        "ownerCustomStatus",
+        error.message || "Unable to clear image buffers.",
+        true
+      );
+
+    } finally {
+      if (button) button.disabled = false;
+    }
+  }
+);
+
