@@ -1809,6 +1809,7 @@ coversGenerating: false,
 // CUSTOM LETTER JOB STATUS
 // ==========================================
 
+
 app.get(
   "/api/owner/custom-letters/:id",
   ownerAuth,
@@ -1824,9 +1825,23 @@ app.get(
     res.json({
       id: job.id,
       status: job.status,
-      generationBusy: job.generationBusy,
+      generationBusy: Boolean(job.generationBusy),
       characterName: job.characterName,
 
+      // FRONT COVER STATUS
+      frontCoverStatus: job.frontCoverStatus || "not_requested",
+      frontCoverAvailable: Boolean(job.frontCover),
+      frontCoverError: job.frontCoverError || null,
+
+      // BACK COVER STATUS
+      backCoverStatus: job.backCoverStatus || "not_requested",
+      backCoverAvailable: Boolean(job.backCover),
+      backCoverError: job.backCoverError || null,
+
+      // COVER GENERATION STATUS
+      coversGenerating: Boolean(job.coversGenerating),
+
+      // ALPHABET ILLUSTRATION STATUS
       pages: job.selectedIndexes.map(index => {
         const page = job.pages[index];
 
@@ -1844,6 +1859,7 @@ app.get(
     });
   }
 );
+
 
 
 // ==========================================
