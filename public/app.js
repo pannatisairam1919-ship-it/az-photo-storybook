@@ -678,9 +678,15 @@ async function renderOwnerJob(job) {
   const imageUrl = page.imageUrl;
 
   if (imageUrl) {
-    image.src = imageUrl;
-  } else {
-    image.alt = `Image URL unavailable for page ${page.letter}`;
+  image.src = imageUrl;
+} else {
+  image.alt = `Page ${page.letter} has been downloaded and cleared.`;
+
+  const clearedMessage = document.createElement("p");
+  clearedMessage.textContent =
+    "This page's image file has been cleared from the server.";
+
+  card.appendChild(clearedMessage);
   }
 
   card.appendChild(image);
@@ -726,6 +732,33 @@ async function renderOwnerJob(job) {
   });
 
   // ==========================================
+// CLEAR COMPLETED BATCH
+// ==========================================
+
+if (job.pendingBatch) {
+  const batchStart = job.pendingBatch.start;
+  const batchEnd = job.pendingBatch.end;
+
+  const batchMessage = document.createElement("p");
+  batchMessage.textContent =
+    `Batch ready: pages ${batchStart + 1} to ${batchEnd + 1}. ` +
+    "Download these illustrations before clearing the batch.";
+
+  container.appendChild(batchMessage);
+
+  const clearButton = document.createElement("button");
+  clearButton.type = "button";
+  clearButton.textContent = "Clear Downloaded Batch";
+  clearButton.disabled = Boolean(job.generationBusy);
+
+  clearButton.addEventListener("click", () => {
+    clearOwnerBatch(jobId);
+  });
+
+  container.appendChild(clearButton);
+}
+
+  // ==========================================
   // STATUS
   // ==========================================
 
@@ -754,12 +787,14 @@ async function renderOwnerJob(job) {
   const generateButton = $("ownerGenerateBtn");
 
   if (generateButton) {
-    generateButton.textContent = "Generate Next 4 Pages";
+  generateButton.textContent = "Generate Next 4 Pages";
 
-    generateButton.disabled =
-      job.generatingRemaining ||
-      ready < 3 ||
-      ready === 26;
+  generateButton.disabled =
+    Boolean(job.generationBusy) ||
+    Boolean(job.generatingRemaining) ||
+    Boolean(job.pendingBatch) ||
+    ready < 3 ||
+    ready === 26;
   }
 
   // ==========================================
@@ -824,16 +859,23 @@ async function renderOwnerJob(job) {
   // ==========================================
 
   const allPagesReady =
-    (job.pages || []).length === 26 &&
-    (job.pages || []).every(
-      page => page.status === "ready"
-    );
-
-  show(
-    $("ownerDownloads"),
-    allPagesReady && coversReady
+  (job.pages || []).length === 26 &&
+  (job.pages || []).every(
+    page => page.status === "ready"
   );
-}
+
+const allPageImagesAvailable =
+  (job.pages || []).length === 26 &&
+  (job.pages || []).every(
+    page => page.status === "ready" && Boolean(page.imageUrl)
+  );
+
+show(
+  $("ownerDownloads"),
+  allPagesReady &&
+  coversReady &&
+  allPageImagesAvailable
+);
 
 // ==========================================
 // GENERATE D-Z
@@ -890,6 +932,41 @@ async function generateRemainingPages() {
   }
 }
 
+// ==========================================
+// CLEAR DOWNLOADED BATCH
+// ==========================================
+
+async function clearOwnerBatch(jobId) {
+  const confirmed = window.confirm(
+    "Have you downloaded all illustrations in this batch? " +
+    "The server will clear these image files so the next batch can be generated."
+  );
+
+  if (!confirmed) return;
+
+  try {
+    setMessage("ownerStatus", "Clearing completed batch...");
+
+    await ownerApi(
+      `/api/owner/storybooks/${encodeURIComponent(jobId)}/clear-batch`,
+      { method: "POST" }
+    );
+
+    setMessage(
+      "ownerStatus",
+      "Batch cleared successfully. You can generate the next 4 pages."
+    );
+
+    await loadOwnerJob();
+
+  } catch (error) {
+    setMessage(
+      "ownerStatus",
+      error.message || "Unable to clear the batch.",
+      true
+    );
+  }
+}
 
 // ==========================================
 // RETRY OWNER PAGE
@@ -935,8 +1012,10 @@ function scheduleOwnerPolling() {
       renderOwnerJob(job);
 
       const pagesProcessing =
-        job.stage === "generating_preview" ||
-        job.stage === "generating_remaining";
+  Boolean(job.generationBusy) ||
+  Boolean(job.generatingRemaining) ||
+  job.stage === "generating_preview" ||
+  job.stage === "generating_remaining";
 
       const coverProcessing =
         job.frontCoverStatus === "pending" ||
