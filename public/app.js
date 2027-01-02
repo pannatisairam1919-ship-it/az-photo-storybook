@@ -1122,6 +1122,7 @@ show($("ownerPanel"), false);
 let ownerCustomJobId = null;
 let ownerCustomPollTimer = null;
 let ownerCustomPages = [];
+let ownerCustomCoverState = {};
 
 
 // Create A-Z checkboxes.
@@ -1269,7 +1270,167 @@ function renderOwnerCustomPages(pages) {
     hasDownloadableImages
   );
 }
+// ==========================================
+// CUSTOM OWNER COVER PREVIEW AND DOWNLOAD
+// ==========================================
 
+async function renderOwnerCustomCovers(job) {
+  const container = $("ownerCustomCoverResults");
+
+  if (!container) return;
+
+  container.innerHTML = "";
+
+  ownerCustomCoverState = {
+    frontCoverStatus: job.frontCoverStatus,
+    frontCoverAvailable: job.frontCoverAvailable,
+    frontCoverError: job.frontCoverError,
+
+    backCoverStatus: job.backCoverStatus,
+    backCoverAvailable: job.backCoverAvailable,
+    backCoverError: job.backCoverError,
+
+    coversGenerating: job.coversGenerating
+  };
+
+  const covers = [
+    {
+      type: "front",
+      title: "Front Cover",
+      status: job.frontCoverStatus,
+      available: job.frontCoverAvailable,
+      error: job.frontCoverError
+    },
+    {
+      type: "back",
+      title: "Back Cover",
+      status: job.backCoverStatus,
+      available: job.backCoverAvailable,
+      error: job.backCoverError
+    }
+  ];
+
+  for (const cover of covers) {
+    if (
+      cover.status === "not_requested" ||
+      !cover.status
+    ) {
+      continue;
+    }
+
+    const card = document.createElement("article");
+    card.className = "owner-page-card";
+
+    const heading = document.createElement("h3");
+    heading.textContent = cover.title;
+    card.appendChild(heading);
+
+    const status = document.createElement("p");
+    status.textContent = `Status: ${cover.status}`;
+    card.appendChild(status);
+
+    if (cover.available && cover.status === "ready") {
+      const image = document.createElement("img");
+
+      image.alt = cover.title;
+      image.loading = "lazy";
+      image.style.width = "100%";
+      image.style.height = "auto";
+
+      card.appendChild(image);
+
+      const url =
+        `/api/owner/custom-letters/${encodeURIComponent(ownerCustomJobId)}` +
+        `/covers/${cover.type}`;
+
+      try {
+        const response = await ownerApi(url);
+        const blob = await response.blob();
+
+        image.src = URL.createObjectURL(blob);
+
+      } catch (error) {
+        image.alt = "Unable to load cover preview.";
+
+        const errorText = document.createElement("p");
+        errorText.textContent = error.message;
+        card.appendChild(errorText);
+      }
+
+      const download = document.createElement("button");
+      download.type = "button";
+      download.textContent = "Download Cover";
+
+      download.addEventListener("click", async () => {
+        try {
+          download.disabled = true;
+          download.textContent = "Preparing download...";
+
+          const response = await ownerApi(url);
+          const blob = await response.blob();
+          const objectUrl = URL.createObjectURL(blob);
+
+          const link = document.createElement("a");
+          link.href = objectUrl;
+          link.download = `custom-${cover.type}-cover.png`;
+
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+
+          setTimeout(() => URL.revokeObjectURL(objectUrl), 3000);
+
+          download.textContent = "Download Again";
+
+        } catch (error) {
+          setMessage(
+            "ownerCustomCoverStatus",
+            error.message || "Cover download failed.",
+            true
+          );
+
+          download.textContent = "Download Cover";
+
+        } finally {
+          download.disabled = false;
+        }
+      });
+
+      card.appendChild(download);
+
+    } else if (cover.status === "failed") {
+      const error = document.createElement("p");
+      error.className = "error-text";
+      error.textContent = cover.error || "Cover generation failed.";
+      card.appendChild(error);
+
+    } else if (cover.status === "cleared") {
+      const cleared = document.createElement("p");
+      cleared.textContent = "Cover image buffer cleared.";
+      card.appendChild(cleared);
+
+    } else {
+      const pending = document.createElement("p");
+      pending.textContent = "Generating cover...";
+      card.appendChild(pending);
+    }
+
+    container.appendChild(card);
+  }
+
+  const hasCoverBuffers =
+    Boolean(job.frontCoverAvailable) ||
+    Boolean(job.backCoverAvailable);
+
+  const hasPageBuffers = ownerCustomPages.some(
+    page => page.status === "ready" && page.imageAvailable
+  );
+
+  show(
+    $("ownerCustomClearBtn"),
+    hasCoverBuffers || hasPageBuffers
+  );
+}
 
 // Fetch custom generation status.
 async function pollOwnerCustomJob() {
@@ -1282,13 +1443,16 @@ async function pollOwnerCustomJob() {
 
     ownerCustomPages = job.pages || [];
 
-    renderOwnerCustomPages(ownerCustomPages);
+renderOwnerCustomPages(ownerCustomPages);
+await renderOwnerCustomCovers(job);
 
-    if (job.generationBusy) {
+    if (job.generationBusy || job.coversGenerating) {
       setMessage(
-        "ownerCustomStatus",
-        "Generating your selected alphabet illustrations..."
-      );
+  "ownerCustomStatus",
+  job.coversGenerating
+    ? "Generating your selected covers..."
+    : "Generating your selected alphabet illustrations..."
+);
 
       ownerCustomPollTimer =
         setTimeout(pollOwnerCustomJob, 3000);
@@ -1456,18 +1620,31 @@ $("ownerCustomForm")?.addEventListener(
 
 
 // Clear downloaded custom image buffers.
+// Clear downloaded custom image and cover buffers.
 $("ownerCustomClearBtn")?.addEventListener(
   "click",
   async () => {
     if (!ownerCustomJobId) return;
 
+    // Collect available alphabet illustrations.
     const indexes = ownerCustomPages
       .filter(page =>
         page.status === "ready" && page.imageAvailable
       )
       .map(page => page.index);
 
-    if (indexes.length === 0) {
+    // Collect available covers.
+    const covers = [];
+
+    if (ownerCustomCoverState.frontAvailable) {
+      covers.push("front");
+    }
+
+    if (ownerCustomCoverState.backAvailable) {
+      covers.push("back");
+    }
+
+    if (indexes.length === 0 && covers.length === 0) {
       setMessage(
         "ownerCustomStatus",
         "There are no image buffers to clear.",
@@ -1477,7 +1654,7 @@ $("ownerCustomClearBtn")?.addEventListener(
     }
 
     const confirmed = window.confirm(
-      "Have you downloaded all the required illustrations? " +
+      "Have you downloaded all required illustrations and covers? " +
       "The server will permanently clear these image buffers."
     );
 
@@ -1495,7 +1672,10 @@ $("ownerCustomClearBtn")?.addEventListener(
           headers: {
             "Content-Type": "application/json"
           },
-          body: JSON.stringify({ indexes })
+          body: JSON.stringify({
+            indexes: indexes,
+            covers: covers
+          })
         }
       );
 
@@ -1517,5 +1697,123 @@ $("ownerCustomClearBtn")?.addEventListener(
       if (button) button.disabled = false;
     }
   }
+);
+// ==========================================
+// START CUSTOM OWNER COVER GENERATION
+// ==========================================
+
+async function generateOwnerCustomCovers(coverTypes) {
+  if (!ownerToken) {
+    setMessage(
+      "ownerCustomCoverStatus",
+      "Please log in to the owner dashboard first.",
+      true
+    );
+    return;
+  }
+
+  const name = $("ownerCustomName")?.value.trim();
+  const photo = $("ownerCustomPhoto")?.files?.[0];
+
+  if (!ownerCustomJobId) {
+    setMessage(
+      "ownerCustomCoverStatus",
+      "Generate at least one custom alphabet job first.",
+      true
+    );
+    return;
+  }
+
+  if (!name || !photo) {
+    setMessage(
+      "ownerCustomCoverStatus",
+      "Enter the character name and upload the reference photo.",
+      true
+    );
+    return;
+  }
+
+  if (
+    !["image/jpeg", "image/png", "image/webp"].includes(photo.type)
+  ) {
+    setMessage(
+      "ownerCustomCoverStatus",
+      "Upload a JPG, PNG or WebP photo.",
+      true
+    );
+    return;
+  }
+
+  if (photo.size > 12 * 1024 * 1024) {
+    setMessage(
+      "ownerCustomCoverStatus",
+      "Photo size must be below 12 MB.",
+      true
+    );
+    return;
+  }
+
+  stopOwnerCustomPolling();
+
+  const buttons = [
+    $("ownerCustomFrontCoverBtn"),
+    $("ownerCustomBackCoverBtn"),
+    $("ownerCustomBothCoversBtn")
+  ];
+
+  buttons.forEach(button => {
+    if (button) button.disabled = true;
+  });
+
+  const formData = new FormData();
+
+  formData.append("photo", photo);
+  formData.append("coverTypes", JSON.stringify(coverTypes));
+
+  try {
+    const result = await ownerApi(
+      `/api/owner/custom-letters/${encodeURIComponent(ownerCustomJobId)}/covers`,
+      {
+        method: "POST",
+        body: formData
+      }
+    );
+
+    setMessage(
+      "ownerCustomCoverStatus",
+      result.message || "Cover generation started."
+    );
+
+    ownerCustomPollTimer =
+      setTimeout(pollOwnerCustomJob, 1500);
+
+  } catch (error) {
+    setMessage(
+      "ownerCustomCoverStatus",
+      error.message || "Unable to start cover generation.",
+      true
+    );
+
+  } finally {
+    buttons.forEach(button => {
+      if (button) button.disabled = false;
+    });
+  }
+}
+
+
+$("ownerCustomFrontCoverBtn")?.addEventListener(
+  "click",
+  () => generateOwnerCustomCovers(["front"])
+);
+
+$("ownerCustomBackCoverBtn")?.addEventListener(
+  "click",
+  () => generateOwnerCustomCovers(["back"])
+);
+
+$("ownerCustomBothCoversBtn")?.addEventListener(
+  "click",
+  () => generateOwnerCustomCovers(["front", "back"])
 );
 
