@@ -49,6 +49,9 @@ const MAX_PAGE_RETRIES = 3;
 const JOB_EXPIRY = 3 * 60 * 60 * 1000;
 
 const jobs = new Map();
+// Independent owner custom-letter jobs.
+// These jobs do not use or modify customer-order jobs.
+const customLetterJobs = new Map();
 
 app.use(express.json());
 app.use(express.static(path.join(ROOT, "public")));
@@ -1631,6 +1634,318 @@ if (
   }
 );
 
+
+// ==========================================
+// INDEPENDENT OWNER CUSTOM LETTER GENERATOR
+// ==========================================
+
+// Create a separate custom job using an uploaded photo,
+// character name and selected alphabet letters.
+app.post(
+  "/api/owner/custom-letters",
+  ownerAuth,
+  upload.single("photo"),
+  async (req, res) => {
+    try {
+      if (!process.env.OPENAI_API_KEY) {
+        return res.status(500).json({
+          error: "OPENAI_API_KEY is missing in Render."
+        });
+      }
+
+      if (!req.file) {
+        return res.status(400).json({
+          error: "Please upload a reference photo."
+        });
+      }
+
+      const characterName = String(
+        req.body.characterName || ""
+      ).trim();
+
+      if (!characterName) {
+        return res.status(400).json({
+          error: "Enter the character name."
+        });
+      }
+
+      let letters;
+
+      try {
+        letters = JSON.parse(req.body.letters || "[]");
+      } catch {
+        return res.status(400).json({
+          error: "Invalid alphabet selection."
+        });
+      }
+
+      if (
+        !Array.isArray(letters) ||
+        letters.length === 0 ||
+        letters.some(letter =>
+          typeof letter !== "string" ||
+          !/^[A-Z]$/i.test(letter)
+        )
+      ) {
+        return res.status(400).json({
+          error: "Select at least one valid alphabet letter."
+        });
+      }
+
+      letters = [...new Set(
+        letters.map(letter => letter.toUpperCase())
+      )];
+
+      const indexes = letters.map(letter =>
+        alphabet.findIndex(item => item.letter === letter)
+      );
+
+      if (indexes.some(index => index < 0)) {
+        return res.status(400).json({
+          error: "Invalid alphabet selection."
+        });
+      }
+
+      const id = randomUUID();
+
+      // This job is independent of the customer jobs Map.
+      const job = {
+        id,
+        characterName,
+        photo: req.file.buffer,
+        photoMimeType: req.file.mimetype,
+        pageStyles: createPageStyles(),
+        selectedIndexes: indexes,
+        generationBusy: true,
+        status: "processing",
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+
+        pages: alphabet.map((item, index) => ({
+          index,
+          letter: item.letter,
+          word: item.word,
+          sentence: item.sentence,
+          status: indexes.includes(index)
+            ? "pending"
+            : "not_selected",
+          image: null,
+          imageCleared: false,
+          error: null,
+          retries: 0
+        }))
+      };
+
+      customLetterJobs.set(id, job);
+
+      res.status(202).json({
+        success: true,
+        jobId: id,
+        message: `Generating ${letters.join(", ")}.`
+      });
+
+      // Run generation in the background.
+      (async () => {
+        try {
+          for (const index of indexes) {
+            await generatePage(job, index, {
+              photoBuffer: job.photo,
+              photoMimeType: job.photoMimeType
+            });
+          }
+
+          const failed = indexes.filter(
+            index => job.pages[index].status !== "ready"
+          );
+
+          job.status = failed.length
+            ? "partial"
+            : "completed";
+
+          job.failedLetters = failed.map(
+            index => job.pages[index].letter
+          );
+
+        } catch (error) {
+          console.error(
+            "Owner custom-letter generation error:",
+            error
+          );
+
+          job.status = "failed";
+
+        } finally {
+          // Release the uploaded reference photo after generation.
+          job.photo = null;
+          job.generationBusy = false;
+          job.updatedAt = Date.now();
+        }
+      })();
+
+    } catch (error) {
+      console.error("Custom letter request error:", error);
+
+      if (!res.headersSent) {
+        res.status(500).json({
+          error: error.message ||
+            "Unable to start custom letter generation."
+        });
+      }
+    }
+  }
+);
+
+
+// ==========================================
+// CUSTOM LETTER JOB STATUS
+// ==========================================
+
+app.get(
+  "/api/owner/custom-letters/:id",
+  ownerAuth,
+  (req, res) => {
+    const job = customLetterJobs.get(req.params.id);
+
+    if (!job) {
+      return res.status(404).json({
+        error: "Custom letter job not found."
+      });
+    }
+
+    res.json({
+      id: job.id,
+      status: job.status,
+      generationBusy: job.generationBusy,
+      characterName: job.characterName,
+
+      pages: job.selectedIndexes.map(index => {
+        const page = job.pages[index];
+
+        return {
+          index: page.index,
+          letter: page.letter,
+          word: page.word,
+          status: page.status,
+          error: page.error,
+          imageAvailable: Boolean(page.image)
+        };
+      }),
+
+      failedLetters: job.failedLetters || []
+    });
+  }
+);
+
+
+// ==========================================
+// CUSTOM LETTER IMAGE DOWNLOAD
+// ==========================================
+
+app.get(
+  "/api/owner/custom-letters/:id/pages/:index",
+  ownerAuth,
+  (req, res) => {
+    const job = customLetterJobs.get(req.params.id);
+    const index = Number(req.params.index);
+
+    if (!job) {
+      return res.status(404).json({
+        error: "Custom letter job not found."
+      });
+    }
+
+    if (
+      !Number.isInteger(index) ||
+      !job.selectedIndexes.includes(index)
+    ) {
+      return res.status(400).json({
+        error: "Invalid selected letter."
+      });
+    }
+
+    const page = job.pages[index];
+
+    if (!page.image || page.status !== "ready") {
+      return res.status(404).json({
+        error: "Illustration is not available."
+      });
+    }
+
+    res.setHeader("Content-Type", "image/png");
+    res.setHeader("Cache-Control", "no-store");
+
+    res.send(page.image);
+  }
+);
+
+
+// ==========================================
+// CLEAR DOWNLOADED CUSTOM LETTER BUFFERS
+// ==========================================
+
+app.post(
+  "/api/owner/custom-letters/:id/clear",
+  ownerAuth,
+  (req, res) => {
+    const job = customLetterJobs.get(req.params.id);
+
+    if (!job) {
+      return res.status(404).json({
+        error: "Custom letter job not found."
+      });
+    }
+
+    if (job.generationBusy) {
+      return res.status(409).json({
+        error: "Wait until custom generation finishes."
+      });
+    }
+
+    const indexes = req.body.indexes;
+
+    if (
+      !Array.isArray(indexes) ||
+      indexes.length === 0
+    ) {
+      return res.status(400).json({
+        error: "No custom illustrations selected for clearing."
+      });
+    }
+
+    for (const index of indexes) {
+      if (
+        !Number.isInteger(index) ||
+        !job.selectedIndexes.includes(index)
+      ) {
+        return res.status(400).json({
+          error: "Invalid custom illustration selection."
+        });
+      }
+
+      const page = job.pages[index];
+
+      if (page.status !== "ready" || !page.image) {
+        return res.status(409).json({
+          error: `Image ${page.letter} is not available to clear.`
+        });
+      }
+    }
+
+    for (const index of indexes) {
+      job.pages[index].image = null;
+      job.pages[index].imageCleared = true;
+    }
+
+    job.updatedAt = Date.now();
+
+    res.json({
+      success: true,
+      message: "Downloaded custom illustration buffers cleared."
+    });
+  }
+);
+
+
 // ==========================================
 // OWNER RETRY PAGE
 // ==========================================
@@ -1856,25 +2171,39 @@ app.get(
 );
 
 
+
 // ==========================================
 // EXPIRE OLD JOBS
 // ==========================================
 
 setInterval(() => {
-  const now = Date.now();
+  const now = Date.now();
 
-  for (const [id, job] of jobs.entries()) {
-    const busy =
-  job.generationBusy ||
-  job.generatingRemaining ||
-  job.frontCoverStatus === "processing" ||
-  job.pages.some(p => p.status === "processing");
+  // Expire normal customer storybook jobs.
+  for (const [id, job] of jobs.entries()) {
+    const busy =
+      job.generationBusy ||
+      job.generatingRemaining ||
+      job.frontCoverStatus === "processing" ||
+      job.pages.some(p => p.status === "processing");
 
-    if (!busy && now - job.updatedAt > JOB_EXPIRY) {
-      jobs.delete(id);
-    }
-  }
+    if (!busy && now - job.updatedAt > JOB_EXPIRY) {
+      jobs.delete(id);
+    }
+  }
+
+  // Expire independent owner custom-letter jobs.
+  for (const [id, job] of customLetterJobs.entries()) {
+    if (
+      !job.generationBusy &&
+      now - job.updatedAt > JOB_EXPIRY
+    ) {
+      customLetterJobs.delete(id);
+    }
+  }
+
 }, 15 * 60 * 1000);
+
 
 // ==========================================
 // ERROR HANDLER
