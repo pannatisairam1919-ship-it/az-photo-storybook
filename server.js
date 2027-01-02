@@ -1720,6 +1720,15 @@ app.post(
         status: "processing",
         createdAt: Date.now(),
         updatedAt: Date.now(),
+        frontCover: null,
+frontCoverStatus: "not_requested",
+frontCoverError: null,
+
+backCover: null,
+backCoverStatus: "not_requested",
+backCoverError: null,
+
+coversGenerating: false,
 
         pages: alphabet.map((item, index) => ({
           index,
@@ -1878,6 +1887,180 @@ app.get(
   }
 );
 
+// ==========================================
+// GENERATE CUSTOM OWNER COVERS
+// ==========================================
+
+app.post(
+  "/api/owner/custom-letters/:id/covers",
+  ownerAuth,
+  upload.single("photo"),
+  async (req, res) => {
+    const job = customLetterJobs.get(req.params.id);
+
+    if (!job) {
+      return res.status(404).json({
+        error: "Custom letter job not found."
+      });
+    }
+
+    if (job.generationBusy || job.coversGenerating) {
+      return res.status(409).json({
+        error: "Wait until the current generation finishes."
+      });
+    }
+
+    if (!req.file) {
+      return res.status(400).json({
+        error: "Upload the reference photo again for cover generation."
+      });
+    }
+
+    let coverTypes;
+
+    try {
+      coverTypes = JSON.parse(req.body.coverTypes || "[]");
+    } catch {
+      return res.status(400).json({
+        error: "Invalid cover selection."
+      });
+    }
+
+    if (
+      !Array.isArray(coverTypes) ||
+      coverTypes.length === 0 ||
+      coverTypes.some(type => !["front", "back"].includes(type))
+    ) {
+      return res.status(400).json({
+        error: "Select a front cover, back cover or both."
+      });
+    }
+
+    coverTypes = [...new Set(coverTypes)];
+
+    job.coversGenerating = true;
+    job.updatedAt = Date.now();
+
+    if (coverTypes.includes("front")) {
+      job.frontCoverStatus = "processing";
+      job.frontCoverError = null;
+      job.frontCover = null;
+    }
+
+    if (coverTypes.includes("back")) {
+      job.backCoverStatus = "processing";
+      job.backCoverError = null;
+      job.backCover = null;
+    }
+
+    res.status(202).json({
+      success: true,
+      message: "Custom cover generation started."
+    });
+
+    // Generate covers independently from customer jobs.
+    (async () => {
+      try {
+        if (coverTypes.includes("front")) {
+          job.photo = req.file.buffer;
+          job.photoMimeType = req.file.mimetype;
+
+          await generateFrontCover(job);
+
+          job.photo = null;
+        }
+
+        if (coverTypes.includes("back")) {
+          try {
+            const original = await readFile(BACK_COVER_PATH);
+
+            job.backCover = await sharp(original)
+              .resize(PRINT_WIDTH, PRINT_HEIGHT, {
+                fit: "fill",
+                kernel: sharp.kernel.lanczos3
+              })
+              .withMetadata({
+                density: PRINT_DPI
+              })
+              .png({
+                compressionLevel: 6
+              })
+              .toBuffer();
+
+            job.backCoverStatus = "ready";
+            job.backCoverError = null;
+
+          } catch (error) {
+            console.error("Custom back cover error:", error.message);
+
+            job.backCoverStatus = "failed";
+            job.backCoverError =
+              error.message || "Back cover generation failed.";
+          }
+        }
+
+      } catch (error) {
+        console.error("Custom cover generation error:", error);
+
+        if (coverTypes.includes("front")) {
+          job.frontCoverStatus = "failed";
+          job.frontCoverError =
+            error.message || "Front cover generation failed.";
+        }
+
+      } finally {
+        job.photo = null;
+        job.coversGenerating = false;
+        job.updatedAt = Date.now();
+      }
+    })();
+  }
+);
+
+
+// ==========================================
+// CUSTOM OWNER COVER IMAGE ACCESS
+// ==========================================
+
+app.get(
+  "/api/owner/custom-letters/:id/covers/:type",
+  ownerAuth,
+  (req, res) => {
+    const job = customLetterJobs.get(req.params.id);
+    const type = req.params.type;
+
+    if (!job) {
+      return res.status(404).json({
+        error: "Custom letter job not found."
+      });
+    }
+
+    if (!["front", "back"].includes(type)) {
+      return res.status(400).json({
+        error: "Invalid cover type."
+      });
+    }
+
+    const image = type === "front"
+      ? job.frontCover
+      : job.backCover;
+
+    const status = type === "front"
+      ? job.frontCoverStatus
+      : job.backCoverStatus;
+
+    if (!image || status !== "ready") {
+      return res.status(404).json({
+        error: "Cover image is not available."
+      });
+    }
+
+    res.setHeader("Content-Type", "image/png");
+    res.setHeader("Cache-Control", "no-store");
+    res.send(image);
+  }
+);
+
 
 // ==========================================
 // CLEAR DOWNLOADED CUSTOM LETTER BUFFERS
@@ -1895,23 +2078,38 @@ app.post(
       });
     }
 
-    if (job.generationBusy) {
+    // Prevent clearing during generation.
+    if (job.generationBusy || job.coversGenerating) {
       return res.status(409).json({
-        error: "Wait until custom generation finishes."
+        error: "Wait until all generation tasks finish."
       });
     }
 
-    const indexes = req.body.indexes;
+    const indexes = req.body.indexes || [];
+    const covers = req.body.covers || [];
 
-    if (
-      !Array.isArray(indexes) ||
-      indexes.length === 0
-    ) {
+    if (!Array.isArray(indexes) || !Array.isArray(covers)) {
       return res.status(400).json({
-        error: "No custom illustrations selected for clearing."
+        error: "Invalid clearing selection."
       });
     }
 
+    if (indexes.length === 0 && covers.length === 0) {
+      return res.status(400).json({
+        error: "Select illustrations or covers to clear."
+      });
+    }
+
+    // Validate cover selection.
+    for (const cover of covers) {
+      if (!["front", "back"].includes(cover)) {
+        return res.status(400).json({
+          error: "Invalid cover selection."
+        });
+      }
+    }
+
+    // Validate alphabet illustrations.
     for (const index of indexes) {
       if (
         !Number.isInteger(index) ||
@@ -1931,16 +2129,43 @@ app.post(
       }
     }
 
+    // Validate front cover.
+    if (covers.includes("front") && !job.frontCover) {
+      return res.status(409).json({
+        error: "Front cover is not available to clear."
+      });
+    }
+
+    // Validate back cover.
+    if (covers.includes("back") && !job.backCover) {
+      return res.status(409).json({
+        error: "Back cover is not available to clear."
+      });
+    }
+
+    // Clear alphabet image buffers.
     for (const index of indexes) {
       job.pages[index].image = null;
       job.pages[index].imageCleared = true;
     }
 
+    // Clear front cover buffer.
+    if (covers.includes("front")) {
+      job.frontCover = null;
+      job.frontCoverStatus = "cleared";
+    }
+
+    // Clear back cover buffer.
+    if (covers.includes("back")) {
+      job.backCover = null;
+      job.backCoverStatus = "cleared";
+    }
+
     job.updatedAt = Date.now();
 
-    res.json({
+    return res.json({
       success: true,
-      message: "Downloaded custom illustration buffers cleared."
+      message: "Selected illustration and cover buffers cleared."
     });
   }
 );
@@ -2193,14 +2418,21 @@ setInterval(() => {
   }
 
   // Expire independent owner custom-letter jobs.
-  for (const [id, job] of customLetterJobs.entries()) {
-    if (
-      !job.generationBusy &&
-      now - job.updatedAt > JOB_EXPIRY
-    ) {
-      customLetterJobs.delete(id);
-    }
+  // Expire independent owner custom-letter jobs.
+for (const [id, job] of customLetterJobs.entries()) {
+  const customJobBusy =
+    job.generationBusy ||
+    job.coversGenerating ||
+    job.frontCoverStatus === "processing" ||
+    job.backCoverStatus === "processing";
+
+  if (
+    !customJobBusy &&
+    now - job.updatedAt > JOB_EXPIRY
+  ) {
+    customLetterJobs.delete(id);
   }
+}
 
 }, 15 * 60 * 1000);
 
