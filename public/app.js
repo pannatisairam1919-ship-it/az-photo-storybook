@@ -877,6 +877,8 @@ show(
   allPageImagesAvailable
 );
 
+} // End of renderOwnerJob()
+
 // ==========================================
 // GENERATE D-Z
 // ==========================================
